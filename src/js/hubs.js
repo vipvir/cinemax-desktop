@@ -1,5 +1,6 @@
 import { esc, imgUrl, setAmbientAccent, tmdbGet } from './api.js';
 import { bindCardClicks, closeDetailPage, mediaCardHtml, openMediaDetail } from './home.js';
+import { bindLivingWallpapers, setLivingWallpaper } from './tvNav.js';
 
 export const OTT_PLATFORMS = [
   { key: 'netflix', name: 'Netflix', kind: 'ott', networkId: 213, providerId: 8, region: 'US', bg: 'linear-gradient(135deg, rgba(229,9,20,0.45), rgba(15,23,42,0.85))', badge: 'Originals & 4K' },
@@ -27,7 +28,7 @@ export const FILM_STUDIOS = [
 
 export function brandTileHtml(b, small = false) {
   return `
-    <div class="brand-tile" style="background:${b.bg};${small ? 'min-width:168px;padding:13px 15px' : ''}" data-brand="${esc(b.key)}">
+    <div class="brand-tile tv-focusable" tabindex="0" style="background:${b.bg};${small ? 'min-width:168px;padding:13px 15px' : ''}" data-brand="${esc(b.key)}">
       <div class="brand-tile-title">${esc(b.name)}</div>
       <div class="brand-tile-sub">${esc(b.badge)}</div>
     </div>
@@ -37,7 +38,7 @@ export function brandTileHtml(b, small = false) {
 export function actorCardHtml(p) {
   const knownFor = (p.known_for || []).slice(0, 2).map((x) => x.title || x.name).filter(Boolean).join(', ');
   return `
-    <div class="actor-card" data-actor-id="${esc(p.id)}" data-actor-name="${esc(p.name)}">
+    <div class="actor-card tv-focusable" tabindex="0" data-actor-id="${esc(p.id)}" data-actor-name="${esc(p.name)}" data-bg="${esc(p.profile_path || '')}">
       <img class="actor-avatar" loading="lazy" src="${esc(imgUrl(p.profile_path))}" onerror="this.style.opacity=0.2" />
       <div style="font-weight:700;font-size:13px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.name)}</div>
       <div style="font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(knownFor || p.known_for_department || 'Star')}</div>
@@ -56,6 +57,7 @@ export function bindBrandAndActorClicks(container) {
   container.querySelectorAll('[data-actor-id]').forEach((el) => {
     el.onclick = () => openActorDetailPage(el.dataset.actorId, el.dataset.actorName);
   });
+  bindLivingWallpapers(container);
 }
 
 export async function renderStudiosOttTab(host) {
@@ -83,12 +85,12 @@ export async function openBrandUniverse(brand) {
   const draw = async () => {
     dp.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-        <button class="pill-btn" id="brandBackBtn">← Back</button>
+        <button class="pill-btn tv-focusable" id="brandBackBtn">← Back</button>
         ${brand.kind === 'ott' ? `
           <div style="display:flex;gap:8px">
-            <button class="pill-btn ${mode === 'all' ? 'crimson' : ''}" data-bm="all">Movies + TV</button>
-            <button class="pill-btn ${mode === 'movie' ? 'crimson' : ''}" data-bm="movie">Movies</button>
-            <button class="pill-btn ${mode === 'tv' ? 'crimson' : ''}" data-bm="tv">Series</button>
+            <button class="pill-btn tv-focusable ${mode === 'all' ? 'crimson' : ''}" data-bm="all">Movies + TV</button>
+            <button class="pill-btn tv-focusable ${mode === 'movie' ? 'crimson' : ''}" data-bm="movie">Movies</button>
+            <button class="pill-btn tv-focusable ${mode === 'tv' ? 'crimson' : ''}" data-bm="tv">Series</button>
           </div>
         ` : ''}
       </div>
@@ -129,6 +131,9 @@ export async function openBrandUniverse(brand) {
         ? `<div class="media-grid">${items.map(mediaCardHtml).join('')}</div>`
         : `<div class="panel-box" style="color:var(--muted)">No titles found right now for ${esc(brand.name)}.</div>`;
       bindCardClicks(gHost, map);
+      bindLivingWallpapers(gHost);
+      const lead = items.find((i) => i.backdrop_path || i.poster_path);
+      if (lead) setLivingWallpaper(lead.backdrop_path || lead.poster_path);
     } catch (err) {
       const gHost = dp.querySelector('#brandGridHost');
       if (gHost) gHost.innerHTML = `<div class="panel-box">Error loading catalog: ${esc(err.message)}</div>`;
@@ -199,9 +204,10 @@ export async function openActorDetailPage(personId, actorName = '') {
     const movies = [...uniqueMap.values()].filter((c) => c.media_type === 'movie');
     const series = [...uniqueMap.values()].filter((c) => c.media_type === 'tv');
     const heroBg = allCredits.find((c) => c.backdrop_path)?.backdrop_path || p.profile_path;
+    setLivingWallpaper(heroBg);
 
     dp.innerHTML = `
-      <div style="margin-bottom:12px"><button class="pill-btn" id="actorBackBtn">← Back to Browse</button></div>
+      <div style="margin-bottom:12px"><button class="pill-btn tv-focusable" id="actorBackBtn">← Back to Browse</button></div>
       <div class="detail-hero">
         <img class="detail-hero-bg" src="${esc(imgUrl(heroBg, true))}" alt="" />
         <div class="detail-hero-shade">
@@ -226,8 +232,9 @@ export async function openActorDetailPage(personId, actorName = '') {
     `;
     dp.querySelector('#actorBackBtn').onclick = closeDetailPage;
     bindCardClicks(dp, uniqueMap);
+    bindLivingWallpapers(dp);
   } catch (err) {
-    dp.innerHTML = `<button class="pill-btn" id="actorBackBtn">← Back</button><div class="panel-box" style="margin-top:14px">${esc(err.message)}</div>`;
+    dp.innerHTML = `<button class="pill-btn tv-focusable" id="actorBackBtn">← Back</button><div class="panel-box" style="margin-top:14px">${esc(err.message)}</div>`;
     dp.querySelector('#actorBackBtn').onclick = closeDetailPage;
   }
 }

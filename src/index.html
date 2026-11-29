@@ -3,38 +3,34 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CinemaX Desktop Pro</title>
+  <title>CinemaX Smart TV OS (Beta)</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
-  <!-- Dynamic Ambilight Aura Backdrop -->
-  <div id="bgAmbilight" class="bg-ambilight"></div>
+<body class="tv-os">
+  <!-- Full-Bleed Living Wallpaper Backdrop -->
+  <div id="tvStageBg" class="tv-stage-bg">
+    <img id="tvStageImg" class="tv-stage-img" alt="" />
+    <div id="bgAmbilight" class="bg-ambilight"></div>
+    <div class="tv-stage-vignette"></div>
+  </div>
 
-  <!-- Custom Dark Frameless Specular Glass Titlebar -->
-  <header class="titlebar">
-    <div class="titlebar-left">
-      <button id="sidebarToggleBtn" class="win-btn" title="Collapse / Expand Sidebar">☰</button>
-      <div class="titlebar-brand" id="btnBrandHome">
-        <img src="../assets/icon.svg" alt="CinemaX" class="brand-icon" />
-        <span class="brand-text">CinemaX</span>
-        <span class="pro-badge">ULTRA GLASS</span>
-      </div>
+  <!-- Floating Top-Right Smart TV OS Status Bar + Frameless Drag Strip -->
+  <header class="tv-top-bar">
+    <div class="tv-top-left" id="btnBrandHome">
+      <img src="../assets/icon.svg" alt="CinemaX" class="brand-icon" />
+      <span class="brand-text">CinemaX</span>
+      <span class="beta-tv-badge">SMART TV BETA</span>
     </div>
 
-    <div class="titlebar-search" id="globalSearchWrap">
-      <span class="search-glyph">🔍</span>
-      <input id="globalSearchInput" type="text" placeholder="Search Movies, Actors, OTT, Live TV, Commands (Ctrl+K)..." autocomplete="off" />
-      <button id="globalSearchClear" class="icon-mini hidden" title="Clear">✕</button>
-      <span class="kbd-hint">Ctrl+K</span>
-    </div>
-
-    <div class="titlebar-actions">
+    <div class="tv-top-pills">
+      <button id="btnTvPalette" class="pill-btn" title="Quick Spotlight Search (Ctrl+K)">🔍 Quick Search</button>
       <button id="btnMobileSync" class="pill-btn" title="Mobile QR Sync & Watch Party">📱 Sync / Party</button>
-      <button id="btnCheckUpdate" class="pill-btn hidden" title="New CinemaX Update Ready">⬆ Update</button>
-      <button id="btnNoticeBell" class="pill-btn" title="Notices & Alerts">🔔 <span id="noticeBadge" class="mini-dot hidden"></span></button>
-      <button id="btnHeaderCoins" class="pill-btn gold" title="Watch Coins & Check-in">🪙 <span id="headerCoinsVal">0</span></button>
+      <button id="btnCheckUpdate" class="pill-btn hidden" title="New CinemaX Beta Update Ready">⬆ Update</button>
+      <button id="btnNoticeBell" class="pill-btn" title="Notices">🔔 <span id="noticeBadge" class="mini-dot hidden"></span></button>
+      <button id="btnHeaderCoins" class="pill-btn gold" title="Watch Coins">🪙 <span id="headerCoinsVal">0</span></button>
       <button id="btnHeaderUser" class="pill-btn" title="Account & VIP">👤 <span id="headerUserName">Guest</span></button>
-
+      <span id="tvClock" class="tv-clock">--:--</span>
+      <button id="btnTvFullscreen" class="pill-btn sm blue" title="Toggle Borderless TV Fullscreen (F11)">⛶ TV Fullscreen</button>
       <div class="win-controls">
         <button id="winMin" class="win-btn" title="Minimize">─</button>
         <button id="winMax" class="win-btn" title="Maximize / Restore">▢</button>
@@ -43,36 +39,49 @@
     </div>
   </header>
 
-  <div class="app-shell">
-    <!-- Collapsible iOS / VisionOS Frosted Glass Sidebar -->
-    <aside class="sidebar" id="appSidebar">
-      <nav class="nav-list" id="sidebarNav">
-        <button class="nav-btn active" data-tab="home"><span class="nav-ico">🏠</span><span class="nav-lbl">Home</span></button>
-        <button class="nav-btn" data-tab="studios"><span class="nav-ico">🏢</span><span class="nav-lbl">Studios &amp; OTT</span></button>
-        <button class="nav-btn" data-tab="actors"><span class="nav-ico">🎭</span><span class="nav-lbl">Actors &amp; Stars</span></button>
-        <button class="nav-btn" data-tab="livetv"><span class="nav-ico">📡</span><span class="nav-lbl">Live TV</span></button>
-        <button class="nav-btn" data-tab="reels"><span class="nav-ico">🎬</span><span class="nav-lbl">Reels Drama</span></button>
-        <button class="nav-btn" data-tab="hot"><span class="nav-ico">🔥</span><span class="nav-lbl">Hot Series</span></button>
-        <button class="nav-btn" data-tab="explore"><span class="nav-ico">🧭</span><span class="nav-lbl">Explore</span></button>
-        <button class="nav-btn" data-tab="downloads"><span class="nav-ico">⬇️</span><span class="nav-lbl">Downloads <span id="downloadsBadge" class="badge-count hidden">0</span></span></button>
-        <button class="nav-btn" data-tab="watchlist"><span class="nav-ico">🔖</span><span class="nav-lbl">Watchlist</span></button>
-        <button class="nav-btn" data-tab="profile"><span class="nav-ico">👑</span><span class="nav-lbl">Profile &amp; VIP</span></button>
-        <button class="nav-btn admin-only hidden" data-tab="admin" id="navAdminBtn"><span class="nav-ico">🛡️</span><span class="nav-lbl">Admin CP</span></button>
+  <div class="tv-os-shell">
+    <!-- Auto-Expanding Floating Apple TV / Google TV Left Navigation Dock -->
+    <aside class="tv-rail" id="tvRail">
+      <nav class="tv-rail-nav" id="sidebarNav">
+        <button class="nav-btn tv-focusable" data-tab="search"><span class="nav-ico">🔍</span><span class="nav-lbl">Search</span></button>
+        <button class="nav-btn tv-focusable active" data-tab="home"><span class="nav-ico">🏠</span><span class="nav-lbl">For You</span></button>
+        <button class="nav-btn tv-focusable" data-tab="movies"><span class="nav-ico">🎬</span><span class="nav-lbl">Movies</span></button>
+        <button class="nav-btn tv-focusable" data-tab="series"><span class="nav-ico">📺</span><span class="nav-lbl">Series</span></button>
+        <button class="nav-btn tv-focusable" data-tab="livetv"><span class="nav-ico">📡</span><span class="nav-lbl">Live Guide</span></button>
+        <button class="nav-btn tv-focusable" data-tab="studios"><span class="nav-ico">🏢</span><span class="nav-lbl">OTT &amp; Studios</span></button>
+        <button class="nav-btn tv-focusable" data-tab="actors"><span class="nav-ico">🎭</span><span class="nav-lbl">Stars</span></button>
+        <button class="nav-btn tv-focusable" data-tab="hotreels"><span class="nav-ico">🔥</span><span class="nav-lbl">Hot &amp; Reels</span></button>
+        <button class="nav-btn tv-focusable" data-tab="watchlist"><span class="nav-ico">🔖</span><span class="nav-lbl">Library</span></button>
+        <button class="nav-btn tv-focusable" data-tab="downloads"><span class="nav-ico">⬇️</span><span class="nav-lbl">Offline <span id="downloadsBadge" class="badge-count hidden">0</span></span></button>
+        <button class="nav-btn tv-focusable" data-tab="profile"><span class="nav-ico">👑</span><span class="nav-lbl">Account</span></button>
+        <button class="nav-btn tv-focusable admin-only hidden" data-tab="admin" id="navAdminBtn"><span class="nav-ico">🛡️</span><span class="nav-lbl">Admin CP</span></button>
       </nav>
 
-      <div class="sidebar-footer">
-        <button id="btnRequestContent" class="side-action-btn" title="Request Movie / TV"><span class="nav-ico">📩</span><span class="nav-lbl"> Request Title</span></button>
-        <button id="btnSidebarUpdate" class="side-action-btn secondary" title="Check GitHub Updates"><span class="nav-ico">↻</span><span class="nav-lbl"> Check Updates</span></button>
-        <div id="serverStatusBadge" class="server-badge">⏳ Connecting...</div>
+      <div class="tv-rail-footer">
+        <button id="btnRequestContent" class="side-action-btn tv-focusable" title="Request Title"><span class="nav-ico">📩</span><span class="nav-lbl">Request</span></button>
+        <button id="btnSidebarUpdate" class="side-action-btn secondary tv-focusable" title="Check Updates"><span class="nav-ico">↻</span><span class="nav-lbl">Updates</span></button>
+        <div id="serverStatusBadge" class="server-badge">⏳</div>
       </div>
     </aside>
 
-    <!-- Main Scrollable Viewport -->
-    <main class="main-viewport" id="mainViewport">
+    <!-- 10-Foot Widescreen Canvas Viewport -->
+    <main class="main-viewport tv-canvas" id="mainViewport">
       <div id="tabContent" class="tab-content"></div>
-      <!-- Full-Canvas Cinemascope Detail View (Media & Actors) -->
       <section id="detailPage" class="detail-page hidden"></section>
     </main>
+  </div>
+
+  <!-- Subtle Floating TV Remote Key Hint Strip -->
+  <div class="tv-hint-bar">
+    <span>↑↓←→ D-Pad Navigate</span>
+    <span>•</span>
+    <span>Enter Play / Open</span>
+    <span>•</span>
+    <span>Backspace Back</span>
+    <span>•</span>
+    <span>Ctrl+K Quick Search</span>
+    <span>•</span>
+    <span>F11 TV Mode</span>
   </div>
 
   <!-- Spotlight Command Palette (Ctrl+K) -->
@@ -87,13 +96,13 @@
     </div>
   </div>
 
-  <!-- Unified Pro Video / Live TV / Reels Theater & In-App Corner Mini-Player -->
+  <!-- Unified Smart TV Theater Overlay & Floating Capsule OSD + Draggable Corner PiP -->
   <div id="playerModal" class="modal-backdrop player-backdrop hidden">
     <div class="player-shell" id="playerShell">
       <div class="player-topbar" id="playerTopbar">
         <div class="player-title-wrap">
           <span id="playerLiveDot" class="live-pill hidden">🔴 LIVE</span>
-          <h3 id="playerTitle">CinemaX Player</h3>
+          <h3 id="playerTitle">CinemaX TV Player</h3>
           <span id="playerMeta" class="player-meta"></span>
         </div>
         <div class="player-controls-top">
@@ -103,7 +112,7 @@
           <button id="playerVlcBtn" class="pill-btn sm hidden" title="Open stream in VLC / MPV / PotPlayer">▶ VLC / MPV</button>
           <button id="playerPartyBtn" class="pill-btn sm" title="Synced Watch Party">🍿 Party</button>
           <button id="playerOsPipBtn" class="pill-btn sm" title="OS Always-on-Top PiP Window">📌 OS PiP</button>
-          <button id="playerMiniBtn" class="pill-btn sm gold" title="Dock to Corner Mini-Player (Browse app while watching!)">🗗 Mini</button>
+          <button id="playerMiniBtn" class="pill-btn sm gold" title="Dock to Corner Mini-Player (Browse TV UI while watching!)">🗗 Mini</button>
           <button id="playerStatsBtn" class="pill-btn sm" title="Stats for Nerds (I)">📊</button>
           <button id="playerCloseBtn" class="pill-btn sm danger">✕ Close</button>
         </div>
@@ -120,17 +129,17 @@
             <div id="decoderPopover" class="sub-drawer hidden"></div>
             <div id="playerOverlayStatus" class="player-status hidden">⏳ Loading stream...</div>
 
-            <!-- Auto Next Episode Glass Countdown Card -->
+            <!-- Auto Next Episode Glass Card -->
             <div id="upNextOverlay" class="up-next-card hidden">
               <div style="font-size:11px;color:var(--cyan);font-weight:800;letter-spacing:0.6px">UP NEXT</div>
               <div id="upNextMeta" style="font-weight:700;font-size:14px;margin:4px 0 6px"></div>
               <div style="display:flex;gap:8px;align-items:center">
-                <button class="primary-btn" style="padding:7px 14px;font-size:12px" id="upNextPlayNowBtn">▶ Play Now (<span id="upNextCountdown">5</span>s)</button>
+                <button class="primary-btn" style="padding:7px 14px;font-size:12px" id="upNextPlayNowBtn">▶ Play Now (<span id="upNextCountdown">6</span>s)</button>
                 <button class="pill-btn sm" id="upNextCancelBtn">Cancel</button>
               </div>
             </div>
 
-            <!-- In-App Corner Mini-Player Floating Controls (Visible only in Mini PiP) -->
+            <!-- Draggable Corner Mini-Player Floating Controls -->
             <div id="miniFloatingControls" class="mini-pip-overlay hidden">
               <div class="mini-pip-drag" id="miniDragBar">
                 <span id="miniTitle" class="mini-pip-title">CinemaX</span>
@@ -146,8 +155,8 @@
               </div>
             </div>
 
-            <!-- Custom VisionOS / iOS Glass Player HUD -->
-            <div id="playerHud" class="player-hud">
+            <!-- Floating Apple tvOS Capsule Scrub HUD -->
+            <div id="playerHud" class="player-hud tv-capsule-hud">
               <div class="hud-progress-wrap" id="hudProgressWrap">
                 <div class="hud-progress-track">
                   <div class="hud-progress-buffered" id="hudProgressBuffered"></div>
@@ -169,7 +178,7 @@
                   <button class="hud-btn" id="hudMuteBtn" title="Mute (M)">🔊</button>
                   <input type="range" id="hudVolSlider" class="hud-vol" min="0" max="1" step="0.02" value="1" />
                   <button class="pill-btn sm" id="hudBoostBtn" title="Software Audio Boost">100%</button>
-                  <button class="pill-btn sm blue" id="hudDecoderBtn" title="Decoder Engine: HW / SW / SW+HW + Audio Fix">⚙ SW+HW</button>
+                  <button class="pill-btn sm blue" id="hudDecoderBtn" title="Decoder: HW / SW / SW+HW + Audio Fix">⚙ SW+HW</button>
                   <button class="pill-btn sm green hidden" id="hudAutoNextBtn" title="Auto Play Next Episode">AutoNext: ON</button>
                   <select id="hudAudioSelect" class="select-sm hidden" title="Audio Track"></select>
                   <select id="hudQualitySelect" class="select-sm hidden" title="Video Quality"></select>
@@ -191,15 +200,15 @@
     </div>
   </div>
 
-  <!-- 2x2 Live TV Multi-View Overlay -->
+  <!-- 2x2 Live TV Quad Theater -->
   <div id="multiViewModal" class="modal-backdrop player-backdrop hidden">
     <div class="player-shell">
       <div class="player-topbar">
         <div class="player-title-wrap">
-          <span class="live-pill">⊞ MULTI-VIEW</span>
-          <h3>Live TV 2×2 Quad Theater</h3>
+          <span class="live-pill">⊞ QUAD TV</span>
+          <h3>Live TV 2×2 Smart TV Multi-View</h3>
         </div>
-        <button id="multiViewCloseBtn" class="pill-btn sm danger">✕ Exit Multi-View</button>
+        <button id="multiViewCloseBtn" class="pill-btn sm danger">✕ Exit Quad TV</button>
       </div>
       <div id="multiViewGrid" class="multiview-grid"></div>
     </div>
@@ -213,10 +222,7 @@
     </div>
   </div>
 
-  <!-- Download Progress Floating Pill -->
   <div id="downloadBanner" class="download-banner hidden"></div>
-
-  <!-- Toast Container -->
   <div id="toastHost" class="toast-host"></div>
 
   <script src="vendor/hls.min.js"></script>

@@ -1,23 +1,67 @@
 import { esc, reelsGet, seriesGet, toast } from './api.js';
-import { closeDetailPage, mediaCardHtml, openMediaDetail } from './home.js';
+import { bindCardClicks, closeDetailPage, mediaCardHtml } from './home.js';
 import { openVodPlayer } from './player.js';
+import { bindLivingWallpapers, setLivingWallpaper } from './tvNav.js';
 
 const REELS_TAGS = ['All', 'Romance', 'Billionaire', 'Revenge', 'CEO', 'Werewolf', 'Suspense', 'Action', 'Comedy', 'Fantasy'];
-let activeReelsTag = 'All';
-let activeStudio = 'all';
 
-export async function renderHotSeriesTab(host) {
+let activeStudio = 'all';
+let activeReelsTag = 'All';
+let reelsQuery = '';
+let hotReelsMode = 'hot';
+
+export async function renderHotAndReelsTab(host) {
   closeDetailPage();
   host.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-      <h2 style="margin:0">🔥 Hot Series &amp; Exclusive Originals</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px">
+      <div>
+        <h2 style="margin:0;font-size:26px">🔥 Hot Originals &amp; 9:16 Short Reels</h2>
+        <div style="font-size:13px;color:var(--muted)">Global Web Originals, Mini-Dramas &amp; Bingeable Vertical Shorts</div>
+      </div>
+      <div style="display:flex;gap:10px">
+        <button class="pill-btn tv-focusable ${hotReelsMode === 'hot' ? 'crimson' : ''}" id="segHotBtn">🔥 Hot Series Originals</button>
+        <button class="pill-btn tv-focusable ${hotReelsMode === 'reels' ? 'crimson' : ''}" id="segReelsBtn">📱 9:16 Short Reels</button>
+      </div>
     </div>
+    <div id="hotReelsBody"></div>
+  `;
+
+  const body = host.querySelector('#hotReelsBody');
+  const drawBody = () => {
+    host.querySelector('#segHotBtn').classList.toggle('crimson', hotReelsMode === 'hot');
+    host.querySelector('#segReelsBtn').classList.toggle('crimson', hotReelsMode === 'reels');
+    if (hotReelsMode === 'hot') renderHotSeriesTab(body, true);
+    else renderReelsTab(body, true);
+  };
+
+  host.querySelector('#segHotBtn').onclick = () => {
+    hotReelsMode = 'hot';
+    drawBody();
+  };
+  host.querySelector('#segReelsBtn').onclick = () => {
+    hotReelsMode = 'reels';
+    drawBody();
+  };
+  drawBody();
+}
+
+export async function renderHotSeriesTab(host, nested = false) {
+  if (!nested) closeDetailPage();
+  host.innerHTML = `
+    ${nested ? '' : `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <div>
+          <h2 style="margin:0">🔥 Hot Series Hub</h2>
+          <div style="font-size:12.5px;color:var(--muted)">Asian, Web &amp; Global Trending Originals • Direct Fast Streams</div>
+        </div>
+      </div>
+    `}
     <div class="chips-row" id="hotStudiosRow"></div>
     <div id="hotSectionsHost"><div class="skeleton-row">${'<div class="skeleton-card"></div>'.repeat(6)}</div></div>
   `;
 
   try {
-    const [sec, stRes] = await Promise.all([
+    const [secData, stRes] = await Promise.all([
       seriesGet('sections'),
       seriesGet('studios').catch(() => ({ studios: [] })),
     ]);
@@ -25,21 +69,25 @@ export async function renderHotSeriesTab(host) {
     const studios = [{ key: 'all', name: 'All Studios' }, ...(stRes.studios || [])];
     const stRow = host.querySelector('#hotStudiosRow');
     stRow.innerHTML = studios.map((s) => `
-      <button class="pill-btn ${activeStudio === s.key ? 'crimson' : ''}" data-sk="${esc(s.key)}">
-        ${esc(s.name)}${s.count ? ` (${s.count})` : ''}
+      <button class="pill-btn tv-focusable ${activeStudio === s.key ? 'crimson' : ''}" data-sk="${esc(s.key)}">
+        ${esc(s.name)} ${s.count ? `(${s.count})` : ''}
       </button>
     `).join('');
-    stRow.querySelectorAll('button').forEach((b) => {
-      b.onclick = () => { activeStudio = b.dataset.sk; renderHotStudios(host, b.dataset.sk, sec); };
+
+    stRow.querySelectorAll('button[data-sk]').forEach((b) => {
+      b.onclick = () => {
+        activeStudio = b.dataset.sk;
+        renderHotSections(host, secData, activeStudio);
+      };
     });
 
-    renderHotStudios(host, activeStudio, sec);
+    await renderHotSections(host, secData, activeStudio);
   } catch (err) {
     host.querySelector('#hotSectionsHost').innerHTML = `<div class="panel-box">Failed loading Hot Series: ${esc(err.message)}</div>`;
   }
 }
 
-async function renderHotStudios(host, studioKey, secData) {
+async function renderHotSections(host, secData, studioKey) {
   const target = host.querySelector('#hotSectionsHost');
   host.querySelectorAll('#hotStudiosRow button').forEach((b) => b.classList.toggle('crimson', b.dataset.sk === studioKey));
 
@@ -47,7 +95,7 @@ async function renderHotStudios(host, studioKey, secData) {
     ...x,
     hotMediaId: x.id,
     poster_path: x.poster || x.poster_path,
-    backdrop_path: x.backdrop || x.backdrop_path,
+    backdrop_path: x.backdrop || x.poster || x.backdrop_path,
     media_type: 'tv',
   }));
 
@@ -57,10 +105,11 @@ async function renderHotStudios(host, studioKey, secData) {
       const cat = await seriesGet('catalog', { studio: studioKey, limit: 48 });
       const list = mapHot(cat.items);
       const map = new Map(list.map((i) => [String(i.id), i]));
-      target.innerHTML = `<div class="media-grid">${list.map(mediaCardHtml).join('')}</div>`;
-      target.querySelectorAll('.media-card').forEach((c) => {
-        c.onclick = () => { const it = map.get(c.dataset.mid); if (it) openMediaDetail(it); };
-      });
+      target.innerHTML = list.length
+        ? `<div class="media-grid">${list.map(mediaCardHtml).join('')}</div>`
+        : '<div class="panel-box" style="color:var(--muted)">No series in this studio yet.</div>';
+      bindCardClicks(target, map);
+      if (list[0]) setLivingWallpaper(list[0].backdrop_path || list[0].poster_path);
     } catch (err) {
       target.innerHTML = `<div class="panel-box">${esc(err.message)}</div>`;
     }
@@ -70,82 +119,106 @@ async function renderHotStudios(host, studioKey, secData) {
   const shelves = [];
   if (secData.trending?.items?.length) shelves.push({ title: secData.trending.title || '🔥 Trending Hot Series', items: mapHot(secData.trending.items) });
   if (secData.newReleases?.items?.length) shelves.push({ title: secData.newReleases.title || '🆕 New Releases', items: mapHot(secData.newReleases.items) });
-  for (const ps of (secData.providerSections || [])) {
+  for (const ps of (secData.sections || [])) {
     if (ps.items?.length) shelves.push({ title: ps.title, items: mapHot(ps.items) });
   }
+
   const map = new Map();
   shelves.forEach((s) => s.items.forEach((i) => map.set(String(i.id), i)));
 
   target.innerHTML = shelves.map((s) => `
     <div class="section-header"><h2>${esc(s.title)}</h2></div>
-    <div class="media-row">${s.items.map(mediaCardHtml).join('')}</div>
+    <div class="tv-row-track">${s.items.map(mediaCardHtml).join('')}</div>
   `).join('');
 
-  target.querySelectorAll('.media-card').forEach((c) => {
-    c.onclick = () => { const it = map.get(c.dataset.mid); if (it) openMediaDetail(it); };
-  });
+  bindCardClicks(target, map);
+  const firstItem = shelves[0]?.items?.[0];
+  if (firstItem) setLivingWallpaper(firstItem.backdrop_path || firstItem.poster_path);
 }
 
-export async function renderReelsTab(host) {
-  closeDetailPage();
+export async function renderReelsTab(host, nested = false) {
+  if (!nested) closeDetailPage();
   host.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-      <h2 style="margin:0">🎬 Reels Drama (Short Series)</h2>
-      <div class="live-search-input-wrap" style="max-width:280px;height:36px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:12px;flex-wrap:wrap">
+      ${nested ? '' : `
+        <div>
+          <h2 style="margin:0">📱 Reels Short Dramas</h2>
+          <div style="font-size:12.5px;color:var(--muted)">Vertical Bingeable Mini-Series with Instant All-Episode Streaming</div>
+        </div>
+      `}
+      <div class="live-search-input-wrap" style="max-width:320px;height:40px">
         <span>🔍</span>
-        <input id="reelsSearchInput" type="text" placeholder="Search short dramas..." />
+        <input id="reelsSearchInput" class="tv-focusable" type="text" placeholder="Search drama..." value="${esc(reelsQuery)}" />
       </div>
     </div>
     <div class="chips-row" id="reelsTagsRow"></div>
     <div id="reelsGridHost"><div class="skeleton-row">${'<div class="skeleton-card"></div>'.repeat(6)}</div></div>
   `;
 
-  let query = '';
-  const loadReels = async () => {
-    const tagsHost = host.querySelector('#reelsTagsRow');
+  const tagsHost = host.querySelector('#reelsTagsRow');
+  const drawTags = () => {
     tagsHost.innerHTML = REELS_TAGS.map((t) => `
-      <button class="pill-btn ${activeReelsTag === t ? 'crimson' : ''}" data-rt="${t}">${esc(t)}</button>
+      <button class="pill-btn tv-focusable ${activeReelsTag === t ? 'crimson' : ''}" data-rt="${t}">${esc(t)}</button>
     `).join('');
-    tagsHost.querySelectorAll('button').forEach((b) => {
-      b.onclick = () => { activeReelsTag = b.dataset.rt; loadReels(); };
+    tagsHost.querySelectorAll('button[data-rt]').forEach((b) => {
+      b.onclick = () => {
+        activeReelsTag = b.dataset.rt;
+        drawTags();
+        loadReels();
+      };
     });
+  };
 
+  const loadReels = async () => {
     const gHost = host.querySelector('#reelsGridHost');
     gHost.innerHTML = `<div class="skeleton-row">${'<div class="skeleton-card"></div>'.repeat(6)}</div>`;
     try {
       const p = { page: 1, limit: 30, sort: 'play_count' };
       if (activeReelsTag !== 'All') p.tag = activeReelsTag;
-      if (query) p.q = query;
+      if (reelsQuery.trim()) p.q = reelsQuery.trim();
       const r = await reelsGet('series', p);
       const items = r.items || [];
-      gHost.innerHTML = `
-        <div class="media-grid">
-          ${items.map((d, idx) => `
-            <div class="media-card" data-ridx="${idx}">
-              <img class="media-poster" loading="lazy" src="${esc(d.cover || d.poster || '')}" onerror="this.style.opacity=0.2" />
-              <span class="card-badge">${esc(d.latestEpisodeLabel || 'REELS')}</span>
-              <div class="card-body">
-                <div class="card-title">${esc(d.title)}</div>
-                <div class="card-sub">▶ ${esc(String(d.playCount || d.play_count || 'HOT'))}</div>
+      gHost.innerHTML = items.length ? `
+        <div class="media-grid" style="grid-template-columns:repeat(auto-fill,minmax(175px,1fr))">
+          ${items.map((d, idx) => {
+            const art = d.cover || d.poster || '';
+            return `
+              <div class="tv-card-tall tv-focusable" tabindex="0" data-ridx="${idx}" data-bg="${esc(art)}">
+                <img loading="lazy" src="${esc(art)}" onerror="this.style.opacity=0.2" />
+                <div class="tv-wide-top">
+                  <span class="card-badge">${esc(d.latestEpisodeLabel || 'REELS')}</span>
+                  <span class="card-rating">▶ ${esc(String(d.playCount || d.play_count || 'HOT'))}</span>
+                </div>
+                <div class="tv-wide-bottom" style="padding:12px 10px 9px">
+                  <div class="card-title">${esc(d.title)}</div>
+                  <div class="card-sub">9:16 Vertical Mini-Drama</div>
+                </div>
               </div>
-            </div>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
-      `;
-      gHost.querySelectorAll('.media-card').forEach((c) => {
+      ` : '<div class="panel-box" style="color:var(--muted)">No short dramas matched.</div>';
+
+      bindLivingWallpapers(gHost);
+      const leadArt = items[0]?.cover || items[0]?.poster;
+      if (leadArt) setLivingWallpaper(leadArt);
+
+      gHost.querySelectorAll('[data-ridx]').forEach((c) => {
         c.onclick = () => playReelsDrama(items[Number(c.dataset.ridx)]);
       });
     } catch (err) {
-      gHost.innerHTML = `<div class="panel-box">⚠ Could not load Reels Drama: ${esc(err.message)}</div>`;
+      gHost.innerHTML = `<div class="panel-box">Reels load failed: ${esc(err.message)}</div>`;
     }
   };
 
-  let timer = null;
+  let deb = null;
   host.querySelector('#reelsSearchInput').addEventListener('input', (e) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => { query = e.target.value.trim(); loadReels(); }, 250);
+    reelsQuery = e.target.value;
+    clearTimeout(deb);
+    deb = setTimeout(loadReels, 280);
   });
 
+  drawTags();
   loadReels();
 }
 

@@ -54,10 +54,10 @@ function paintDownloadRows(host, list) {
         </div>
 
         <div style="display:flex;gap:7px;flex-wrap:wrap">
-          ${d.status === 'completed' && d.exists ? `<button class="pill-btn sm crimson" data-dlplay="${esc(d.id)}">▶ Play Offline</button>` : ''}
-          ${d.exists ? `<button class="pill-btn sm" data-dlrev="${esc(d.id)}">📁 Folder</button>` : ''}
-          ${d.status === 'downloading' ? `<button class="pill-btn sm danger" data-dlcan="${esc(d.id)}">⏸ Cancel</button>` : ''}
-          <button class="pill-btn sm danger" data-dldel="${esc(d.id)}">🗑️ Remove</button>
+          ${d.status === 'completed' && d.exists ? `<button class="pill-btn sm crimson tv-focusable" data-dlplay="${esc(d.id)}">▶ Play Offline</button>` : ''}
+          ${d.exists ? `<button class="pill-btn sm tv-focusable" data-dlrev="${esc(d.id)}">📁 Folder</button>` : ''}
+          ${d.status === 'downloading' ? `<button class="pill-btn sm danger tv-focusable" data-dlcan="${esc(d.id)}">⏸ Cancel</button>` : ''}
+          <button class="pill-btn sm danger tv-focusable" data-dldel="${esc(d.id)}">🗑️ Remove</button>
         </div>
       </div>
     `;
@@ -113,7 +113,7 @@ export async function renderDownloadsTab(host) {
         <h2 style="margin:0">⬇️ Offline Downloads Manager</h2>
         <div style="font-size:12.5px;color:var(--muted)">Supports Direct MP4/MKV and Multi-Segment HLS (.m3u8) decryption &amp; muxing</div>
       </div>
-      <button class="pill-btn green" id="openDlFolderBtn">📂 Open Downloads Folder</button>
+      <button class="pill-btn green tv-focusable" id="openDlFolderBtn">📂 Open Downloads Folder</button>
     </div>
     <div id="downloadsActiveHost"></div>
   `;

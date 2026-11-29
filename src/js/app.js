@@ -1,184 +1,198 @@
 import {
-  esc, getSidebarCollapsed, initDeviceInfo, saveAuth, setSidebarCollapsed,
-  state, syncLibraryFromServer, tmdbGet, toast, userApi,
+  esc, formatBytes, initDeviceInfo, isVipActive, saveAuth,
+  state, syncLibraryFromServer, toast, userApi,
 } from './api.js';
 import { openLiveMultiView, setupPlayerControls } from './player.js';
-import {
-  bindCardClicks, closeDetailPage, mediaCardHtml, openMediaDetail,
-  renderExploreTab, renderHomeTab, renderWatchlistTab,
-} from './home.js';
+import { closeDetailPage, openMediaDetail, renderHomeTab, renderWatchlistTab } from './home.js';
+import { renderTvCatalogTab, renderTvSearchTab } from './tvViews.js';
 import { getLivePool, renderLiveTvTab, stopLiveScan } from './livetv.js';
-import { renderHotSeriesTab, renderReelsTab } from './seriesReels.js';
+import { renderHotAndReelsTab } from './seriesReels.js';
 import { renderDownloadsTab, updateDownloadsBadge } from './downloads.js';
-import { actorCardHtml, bindBrandAndActorClicks, renderActorsTab, renderStudiosOttTab } from './hubs.js';
+import { renderActorsTab, renderStudiosOttTab } from './hubs.js';
 import {
   openAuthModal, openNoticesModal, openRequestModal,
   renderAdminTab, renderProfileTab,
 } from './accountAdmin.js';
 import { openCommandPalette } from './commandPalette.js';
 import { openSyncAndPartyModal } from './partyQr.js';
+import { initTvSpatialNavigation } from './tvNav.js';
 
 let currentTab = 'home';
-let pendingUpdateInfo = null;
+let bannerHideTimer = null;
 
-function refreshHeaderUser() {
+function updateClock() {
+  const el = document.getElementById('tvClock');
+  if (!el) return;
+  const now = new Date();
+  el.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+export function refreshHeaderUser() {
   const nameEl = document.getElementById('headerUserName');
   const coinsEl = document.getElementById('headerCoinsVal');
   const adminBtn = document.getElementById('navAdminBtn');
-  if (state.user) {
-    nameEl.textContent = state.user.name || 'Account';
-    coinsEl.textContent = String(state.user.coins || 0);
-    const isAdmin = state.user.role === 'admin' || !!state.user.isAdmin;
-    adminBtn?.classList.toggle('hidden', !isAdmin);
-  } else {
-    nameEl.textContent = 'Sign In';
-    coinsEl.textContent = '0';
-    adminBtn?.classList.add('hidden');
+  if (nameEl) {
+    nameEl.textContent = state.user
+      ? (isVipActive() ? `${state.user.name} (VIP)` : state.user.name)
+      : 'Sign In';
+  }
+  if (coinsEl) coinsEl.textContent = String(state.user?.coins ?? 0);
+  if (adminBtn) {
+    const isAdmin = state.user?.role === 'admin' || !!state.user?.isAdmin;
+    adminBtn.classList.toggle('hidden', !isAdmin);
   }
 }
 
-async function switchTab(tab) {
-  currentTab = tab;
-  closeDetailPage();
-  if (tab !== 'livetv') stopLiveScan();
-
+export function switchTab(tab) {
+  currentTab = tab || 'home';
   document.querySelectorAll('#sidebarNav .nav-btn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.tab === tab);
+    b.classList.toggle('active', b.dataset.tab === currentTab);
   });
-  const host = document.getElementById('tabContent');
+  closeDetailPage();
+  if (currentTab !== 'livetv') stopLiveScan();
+  const vp = document.getElementById('mainViewport');
+  if (vp) vp.scrollTop = 0;
 
-  switch (tab) {
-    case 'home': return renderHomeTab(host);
+  const host = document.getElementById('tabContent');
+  if (!host) return;
+  switch (currentTab) {
+    case 'search': return renderTvSearchTab(host);
+    case 'movies': return renderTvCatalogTab(host, 'movie');
+    case 'series': return renderTvCatalogTab(host, 'tv');
+    case 'livetv': return renderLiveTvTab(host);
     case 'studios': return renderStudiosOttTab(host);
     case 'actors': return renderActorsTab(host);
-    case 'livetv': return renderLiveTvTab(host);
-    case 'reels': return renderReelsTab(host);
-    case 'hot': return renderHotSeriesTab(host);
-    case 'explore': return renderExploreTab(host);
-    case 'downloads': return renderDownloadsTab(host);
+    case 'hotreels': return renderHotAndReelsTab(host);
     case 'watchlist': return renderWatchlistTab(host);
+    case 'downloads': return renderDownloadsTab(host);
     case 'profile': return renderProfileTab(host);
     case 'admin': return renderAdminTab(host);
+    case 'home':
     default: return renderHomeTab(host);
   }
 }
 
-async function runGlobalSearch(q) {
-  const clean = q.trim();
-  if (!clean) return;
-  if (clean.startsWith('>')) return triggerPalette();
-  closeDetailPage();
-  const host = document.getElementById('tabContent');
-  stopLiveScan();
-  document.querySelectorAll('#sidebarNav .nav-btn').forEach((b) => b.classList.remove('active'));
-  host.innerHTML = `<div class="panel-box">⏳ Searching "${esc(clean)}" across CinemaX...</div>`;
-  try {
-    const r = await tmdbGet('search/multi', { query: clean, page: 1, include_adult: false });
-    const all = r.results || [];
-    const items = all.filter((x) => x.media_type === 'movie' || x.media_type === 'tv');
-    const people = all.filter((x) => x.media_type === 'person' && x.profile_path);
-    const map = new Map(items.map((i) => [String(i.id), i]));
-    host.innerHTML = `
-      <div class="section-header">
-        <h2>🔍 Search Results for "${esc(clean)}" (${items.length + people.length})</h2>
-        <button class="pill-btn sm" id="searchBackHome">← Back to Home</button>
-      </div>
-      ${people.length ? `<div class="section-header"><h3>🎭 Actors &amp; Stars</h3></div><div class="media-row">${people.map(actorCardHtml).join('')}</div>` : ''}
-      ${items.length ? `<div class="media-grid">${items.map(mediaCardHtml).join('')}</div>` : (!people.length ? `<div class="panel-box" style="color:var(--muted)">No Movies, TV Series, or Actors found for "${esc(clean)}".</div>` : '')}
-    `;
-    bindCardClicks(host, map);
-    bindBrandAndActorClicks(host);
-    host.querySelector('#searchBackHome').onclick = () => switchTab('home');
-  } catch (err) {
-    host.innerHTML = `<div class="panel-box">Search failed: ${esc(err.message)}</div>`;
+function handleBackAction() {
+  const cmdModal = document.getElementById('cmdPaletteModal');
+  if (cmdModal && !cmdModal.classList.contains('hidden')) {
+    cmdModal.classList.add('hidden');
+    return true;
   }
-}
-
-function toggleSidebar() {
-  const sb = document.getElementById('appSidebar');
-  if (!sb) return;
-  const collapsed = !sb.classList.contains('collapsed');
-  sb.classList.toggle('collapsed', collapsed);
-  setSidebarCollapsed(collapsed);
+  const genModal = document.getElementById('genericModal');
+  if (genModal && !genModal.classList.contains('hidden')) {
+    genModal.classList.add('hidden');
+    return true;
+  }
+  const mvModal = document.getElementById('multiViewModal');
+  if (mvModal && !mvModal.classList.contains('hidden')) {
+    document.getElementById('multiViewCloseBtn')?.click();
+    return true;
+  }
+  const detail = document.getElementById('detailPage');
+  if (detail && !detail.classList.contains('hidden')) {
+    closeDetailPage();
+    return true;
+  }
+  if (currentTab !== 'home') {
+    switchTab('home');
+    return true;
+  }
+  return false;
 }
 
 async function handleUpdateCheck(silent = false) {
-  if (!window.cinemaxNative?.checkUpdate) return;
-  if (!silent) toast('↻ Checking GitHub Releases for updates...');
-  const info = await window.cinemaxNative.checkUpdate().catch(() => null);
-  if (!info?.ok) {
-    if (!silent) toast('Could not check updates right now');
+  if (!window.cinemaxNative?.checkUpdate) {
+    if (!silent) toast('Desktop auto-updater is available inside the installed Windows app.');
     return;
   }
-  if (!info.hasUpdate) {
-    if (!silent) toast(`✅ CinemaX Desktop v${info.currentVersion} is up to date!`);
+  if (!silent) toast('↻ Checking GitHub Releases for updates...');
+  const info = await window.cinemaxNative.checkUpdate().catch(() => null);
+  if (!info || !info.ok) {
+    if (!silent) toast(`Update check failed: ${info?.error || 'Network unavailable'}`);
     return;
   }
 
-  pendingUpdateInfo = info;
   const topBtn = document.getElementById('btnCheckUpdate');
   if (topBtn) {
-    topBtn.textContent = `⬆ v${info.latestVersion}`;
-    topBtn.classList.remove('hidden');
+    topBtn.classList.toggle('hidden', !info.hasUpdate);
+    if (info.hasUpdate) topBtn.textContent = `⬆ v${info.latestVersion}`;
   }
-  if (silent) return;
+
+  if (!info.hasUpdate) {
+    if (!silent) toast(`✅ CinemaX Smart TV Beta is up to date (v${info.currentVersion})`);
+    return;
+  }
 
   const modal = document.getElementById('genericModal');
   const body = document.getElementById('genericBody');
+  if (!modal || !body) return;
+  modal.classList.remove('hidden');
   body.innerHTML = `
-    <h2 style="margin:0 0 10px">🚀 CinemaX Update Available: v${esc(info.latestVersion)}</h2>
-    <p style="color:var(--muted);font-size:13px">Current: v${esc(info.currentVersion)} → Latest: <b>v${esc(info.latestVersion)}</b> (${esc(info.assetName)})</p>
-    <div id="updProgText" style="margin:10px 0;color:var(--cyan);font-size:12.5px"></div>
+    <h2 style="margin:0 0 8px">⬆ New Release Available: v${esc(info.latestVersion)}</h2>
+    <div style="color:var(--muted);font-size:13px;margin-bottom:14px">
+      Installed: <b>v${esc(info.currentVersion)}</b> • Package: <b>${esc(info.assetName || 'CinemaX Installer')}</b>
+    </div>
+    <div id="updProgText" style="font-size:12.5px;color:var(--cyan);margin-bottom:12px">Ready to download update package.</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap">
-      <button class="primary-btn" id="updDlBtn">⬇ Download ${esc(info.assetName)}</button>
-      <button class="secondary-btn" id="updOpenRelBtn">🌐 Open Release Page</button>
+      <button class="pill-btn crimson tv-focusable" id="updDlBtn">⬇ Download Installer</button>
+      <button class="pill-btn tv-focusable" id="updOpenRelBtn">🌐 Open GitHub Release</button>
     </div>
   `;
+
   body.querySelector('#updOpenRelBtn').onclick = () => window.cinemaxNative.openExternal(info.releaseUrl);
   body.querySelector('#updDlBtn').onclick = async () => {
-    const progEl = body.querySelector('#updProgText');
-    progEl.textContent = '⏳ Downloading update to Downloads folder...';
+    const st = body.querySelector('#updProgText');
     const unsub = window.cinemaxNative.onUpdateProgress?.((p) => {
-      progEl.textContent = `⬇ Downloading update... ${p.pct || 0}%`;
+      if (st) st.textContent = `⬇ Downloading: ${p.pct}% (${formatBytes(p.received)} / ${formatBytes(p.total)})`;
     });
     const res = await window.cinemaxNative.downloadUpdate(info);
     unsub?.();
-    if (res?.ok) progEl.textContent = `✅ Saved to: ${res.filePath} (Opened in Explorer)`;
-    else progEl.textContent = `⚠ Download error: ${res?.error || 'Failed'}`;
+    if (res?.ok) {
+      if (st) st.textContent = `✅ Downloaded cleanly: ${res.filePath}`;
+      toast('✅ Installer saved & revealed in Downloads!');
+    } else if (st) {
+      st.textContent = `⚠ Download failed: ${res?.error || 'Error'}`;
+    }
   };
-  modal.classList.remove('hidden');
 }
 
-function triggerPalette() {
+function launchCommandPalette() {
   openCommandPalette({
-    onCommand: (key) => {
-      if (key === 'studios') switchTab('studios');
-      else if (key === 'actors') switchTab('actors');
-      else if (key === 'livetv') switchTab('livetv');
-      else if (key === 'downloads') switchTab('downloads');
-      else if (key === 'multiview') {
+    onCommand: async (key) => {
+      if (['search', 'movies', 'series', 'livetv', 'studios', 'actors', 'hotreels', 'watchlist', 'downloads', 'profile', 'admin'].includes(key)) {
+        switchTab(key);
+      } else if (key === 'multiview') {
         const pool = state.cachedLiveChannels.length ? state.cachedLiveChannels : getLivePool();
         openLiveMultiView(pool);
-      } else if (key === 'sync') openSyncAndPartyModal();
-      else if (key === 'sidebar') toggleSidebar();
-      else if (key === 'update') handleUpdateCheck(false);
+      } else if (key === 'sync') {
+        openSyncAndPartyModal();
+      } else if (key === 'fullscreen') {
+        const isFs = await window.cinemaxNative?.toggleFullscreen?.();
+        const btn = document.getElementById('btnTvFullscreen');
+        if (btn && typeof isFs === 'boolean') btn.textContent = isFs ? '⛶ Exit TV Mode' : '⛶ TV Fullscreen';
+      } else if (key === 'update') {
+        handleUpdateCheck(false);
+      }
     },
   });
 }
 
-function bindShellEvents() {
-  if (getSidebarCollapsed()) document.getElementById('appSidebar')?.classList.add('collapsed');
+async function boot() {
+  updateClock();
+  setInterval(updateClock, 15000);
 
-  document.getElementById('sidebarToggleBtn')?.addEventListener('click', toggleSidebar);
+  await initDeviceInfo();
+  setupPlayerControls();
+  state.onAuthChange = refreshHeaderUser;
+  state.onOpenDetail = openMediaDetail;
+  refreshHeaderUser();
+
   document.getElementById('winMin')?.addEventListener('click', () => window.cinemaxNative?.minimize());
   document.getElementById('winMax')?.addEventListener('click', () => window.cinemaxNative?.toggleMaximize());
   document.getElementById('winClose')?.addEventListener('click', () => window.cinemaxNative?.close());
 
   document.getElementById('btnBrandHome')?.addEventListener('click', () => switchTab('home'));
-  document.querySelectorAll('#sidebarNav .nav-btn').forEach((btn) => {
-    btn.onclick = () => switchTab(btn.dataset.tab);
-  });
-
+  document.getElementById('btnTvPalette')?.addEventListener('click', launchCommandPalette);
   document.getElementById('btnMobileSync')?.addEventListener('click', () => openSyncAndPartyModal());
   document.getElementById('btnCheckUpdate')?.addEventListener('click', () => handleUpdateCheck(false));
   document.getElementById('btnSidebarUpdate')?.addEventListener('click', () => handleUpdateCheck(false));
@@ -186,41 +200,34 @@ function bindShellEvents() {
   document.getElementById('btnRequestContent')?.addEventListener('click', openRequestModal);
   document.getElementById('btnHeaderCoins')?.addEventListener('click', () => switchTab('profile'));
   document.getElementById('btnHeaderUser')?.addEventListener('click', () => {
-    if (state.token) switchTab('profile');
-    else openAuthModal(() => switchTab(currentTab));
+    if (state.user) switchTab('profile');
+    else openAuthModal();
   });
 
-  document.getElementById('genericClose')?.addEventListener('click', () => {
-    document.getElementById('genericModal').classList.add('hidden');
+  document.getElementById('btnTvFullscreen')?.addEventListener('click', async () => {
+    const isFs = await window.cinemaxNative?.toggleFullscreen?.();
+    const btn = document.getElementById('btnTvFullscreen');
+    if (btn && typeof isFs === 'boolean') btn.textContent = isFs ? '⛶ Exit TV Mode' : '⛶ TV Fullscreen';
   });
 
-  const sInp = document.getElementById('globalSearchInput');
-  const sClr = document.getElementById('globalSearchClear');
-  sInp?.addEventListener('input', () => sClr.classList.toggle('hidden', !sInp.value.trim()));
-  sInp?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') runGlobalSearch(sInp.value);
-  });
-  sClr?.addEventListener('click', () => {
-    sInp.value = '';
-    sClr.classList.add('hidden');
-    if (currentTab === 'home') switchTab('home');
+  const genericModal = document.getElementById('genericModal');
+  document.getElementById('genericClose')?.addEventListener('click', () => genericModal?.classList.add('hidden'));
+  genericModal?.addEventListener('click', (e) => {
+    if (e.target === genericModal) genericModal.classList.add('hidden');
   });
 
-  document.querySelector('#globalSearchWrap .kbd-hint')?.addEventListener('click', triggerPalette);
+  document.querySelectorAll('#sidebarNav .nav-btn[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
 
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      triggerPalette();
-    } else if (e.key === 'Escape') {
-      if (!document.getElementById('cmdPaletteModal')?.classList.contains('hidden')) {
-        document.getElementById('cmdPaletteModal').classList.add('hidden');
-      } else if (!document.getElementById('detailPage')?.classList.contains('hidden')) {
-        closeDetailPage();
-      }
+      launchCommandPalette();
     }
   });
 
+  initTvSpatialNavigation({ onBack: handleBackAction });
   window.cinemaxNative?.onNavigate?.((tab) => switchTab(tab));
 
   if (window.cinemaxNative?.onDownloadUpdate) {
@@ -228,69 +235,58 @@ function bindShellEvents() {
     window.cinemaxNative.onDownloadUpdate((payload) => {
       updateDownloadsBadge(payload?.items || []);
       const p = payload?.progressItem;
-      if (!p || !dlBanner) return;
-      dlBanner.classList.remove('hidden');
-      if (p.state === 'completed' || p.status === 'completed') {
-        dlBanner.textContent = `✅ Downloaded ${p.filename}`;
-        setTimeout(() => dlBanner.classList.add('hidden'), 4500);
-      } else if (p.status === 'error' || p.status === 'cancelled') {
-        dlBanner.textContent = `⚠ Download ${p.status}: ${p.filename}`;
-        setTimeout(() => dlBanner.classList.add('hidden'), 3500);
-      } else if (p.status === 'muxing') {
-        dlBanner.textContent = `⚙️ Muxing HLS segments -> ${p.filename}...`;
-      } else {
-        dlBanner.textContent = `⬇ ${p.title} • ${p.pct || 0}%`;
+      if (dlBanner && p) {
+        dlBanner.classList.remove('hidden');
+        dlBanner.innerHTML = p.status === 'completed'
+          ? `✅ Offline ready: <b>${esc(p.title)}</b>`
+          : `⬇ Downloading <b>${esc(p.title)}</b> (${p.pct || 0}%)`;
+        clearTimeout(bannerHideTimer);
+        if (p.status === 'completed' || p.status === 'failed' || p.status === 'cancelled') {
+          bannerHideTimer = setTimeout(() => dlBanner.classList.add('hidden'), 4200);
+        }
       }
     });
   }
-}
-
-async function boot() {
-  state.onAuthChange = refreshHeaderUser;
-  state.onOpenDetail = openMediaDetail;
-  await initDeviceInfo();
-  refreshHeaderUser();
-  bindShellEvents();
-  setupPlayerControls();
 
   if (window.cinemaxNative?.listDownloads) {
-    const list = await window.cinemaxNative.listDownloads().catch(() => []);
-    updateDownloadsBadge(list);
+    const existing = await window.cinemaxNative.listDownloads().catch(() => []);
+    updateDownloadsBadge(existing);
   }
 
-  const srvEl = document.getElementById('serverStatusBadge');
-  try {
-    const h = await userApi('health', 'GET');
-    srvEl.textContent = `🟢 Online • App v${state.deviceInfo.version || '2.0.0'}`;
-    if (h?.version) srvEl.title = `Server API v${h.version}`;
-  } catch {
-    srvEl.textContent = `🔴 Offline Mode`;
-  }
+  switchTab('home');
+
+  // Non-blocking background sync: server status, account refresh, notices, live cache & auto-updater
+  userApi('health', 'GET').then(() => {
+    const sb = document.getElementById('serverStatusBadge');
+    if (sb) { sb.textContent = '● Live'; sb.style.color = '#4ADE80'; }
+  }).catch(() => {
+    const sb = document.getElementById('serverStatusBadge');
+    if (sb) { sb.textContent = '● Off'; sb.style.color = '#F87171'; }
+  });
 
   if (state.token) {
-    try {
-      const me = await userApi('user/me', 'GET');
-      if (me.user) saveAuth(state.token, me.user);
-      await syncLibraryFromServer();
-    } catch (err) {
-      if (err.status === 401) saveAuth('', null);
-    }
+    userApi('user/me', 'GET').then((me) => {
+      if (me?.user) {
+        saveAuth(state.token, me.user);
+        syncLibraryFromServer();
+      }
+    }).catch((err) => {
+      if (/401|unauthor/i.test(String(err?.message || ''))) saveAuth('', null);
+    });
   }
 
-  try {
-    const n = await userApi('notices', 'GET');
-    if ((n.notices || []).length) {
+  userApi('notices', 'GET').then((n) => {
+    if (Array.isArray(n?.notices) && n.notices.length) {
+      state.notices = n.notices;
       document.getElementById('noticeBadge')?.classList.remove('hidden');
     }
-  } catch { /* Ignore */ }
+  }).catch(() => {});
 
-  // Preload Live TV index silently for instant Ctrl+K channel lookup + check update silently
   userApi('live/channels', 'GET').then((r) => {
     if (Array.isArray(r?.channels)) state.cachedLiveChannels = r.channels;
   }).catch(() => {});
-  handleUpdateCheck(true);
 
-  switchTab('home');
+  setTimeout(() => handleUpdateCheck(true), 4000);
 }
 
 boot();

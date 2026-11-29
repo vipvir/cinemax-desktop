@@ -16,13 +16,17 @@ export function openCommandPalette({ onCommand } = {}) {
   inp.focus();
 
   const commands = [
-    { key: 'studios', label: '🏢 Open OTT Platforms & Film Studios Hub', hint: 'Tab' },
-    { key: 'actors', label: '🎭 Open Stars & Actors Directory', hint: 'Tab' },
-    { key: 'livetv', label: '📡 Open Live TV & Channel Scanner', hint: 'Tab' },
+    { key: 'search', label: '🔍 Smart TV Search Stage (On-Screen Keyboard)', hint: 'Tab' },
+    { key: 'movies', label: '🎬 Movies Stage & 4K Catalog', hint: 'Tab' },
+    { key: 'series', label: '📺 TV Series & Web Shows Stage', hint: 'Tab' },
+    { key: 'livetv', label: '📡 Live Cable EPG Guide & Channel Scanner', hint: 'Tab' },
+    { key: 'hotreels', label: '🔥 Hot Originals & 9:16 Short Reels', hint: 'Tab' },
+    { key: 'studios', label: '🏢 OTT Platforms & Film Studios Hub', hint: 'Tab' },
+    { key: 'actors', label: '🎭 Stars & Actors Directory', hint: 'Tab' },
     { key: 'multiview', label: '⊞ Launch Live TV 2×2 Quad Multi-View', hint: 'Live TV' },
-    { key: 'downloads', label: '⬇️ Open Offline Downloads Manager', hint: 'Tab' },
-    { key: 'sync', label: '📱 Open Mobile QR Sync & Watch Party', hint: 'Sync' },
-    { key: 'sidebar', label: '☰ Toggle Compact Sidebar Rail', hint: 'Layout' },
+    { key: 'downloads', label: '⬇️ Offline Downloads Manager', hint: 'Tab' },
+    { key: 'sync', label: '📱 Mobile QR Sync & Watch Party', hint: 'Sync' },
+    { key: 'fullscreen', label: '⛶ Toggle 10-Foot Smart TV Fullscreen (F11)', hint: 'View' },
     { key: 'update', label: '↻ Check for GitHub Updates', hint: 'Updater' },
   ];
 
@@ -35,7 +39,7 @@ export function openCommandPalette({ onCommand } = {}) {
       resHost.innerHTML = `
         <div style="font-size:11px;color:var(--muted);padding:4px 10px">QUICK COMMANDS</div>
         ${filteredCmds.map((c) => `
-          <div class="cmd-row" data-cmd="${c.key}">
+          <div class="cmd-row tv-focusable" tabindex="0" data-cmd="${c.key}">
             <span style="flex:1;font-weight:600">${esc(c.label)}</span>
             <span class="kbd-hint">${esc(c.hint)}</span>
           </div>
@@ -58,7 +62,7 @@ export function openCommandPalette({ onCommand } = {}) {
       ${liveHits.length ? `
         <div style="font-size:11px;color:var(--gold);padding:4px 10px">📡 LIVE TV CHANNELS</div>
         ${liveHits.map((c, idx) => `
-          <div class="cmd-row" data-cmdlive="${idx}">
+          <div class="cmd-row tv-focusable" tabindex="0" data-cmdlive="${idx}">
             <span style="font-size:18px">${countryToFlag(c.country)}</span>
             <div style="flex:1"><b>${esc(c.title)}</b><div style="font-size:11px;color:var(--muted)">${esc(c.country)} • ${esc(c.category)}</div></div>
             <span class="hero-tag" style="margin:0">▶ LIVE</span>
@@ -89,7 +93,7 @@ export function openCommandPalette({ onCommand } = {}) {
       stEl.outerHTML = `
         <div style="font-size:11px;color:var(--cyan);padding:6px 10px">🎬 MOVIES, SERIES &amp; ACTORS</div>
         ${items.map((it, idx) => `
-          <div class="cmd-row" data-cmdtmdb="${idx}">
+          <div class="cmd-row tv-focusable" tabindex="0" data-cmdtmdb="${idx}">
             <img class="cmd-thumb" style="${it.media_type === 'person' ? 'border-radius:50%;height:42px;width:42px' : ''}" src="${esc(imgUrl(it.poster_path || it.backdrop_path || it.profile_path))}" onerror="this.style.opacity=0.2" />
             <div style="flex:1;min-width:0">
               <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.title || it.name)}</div>

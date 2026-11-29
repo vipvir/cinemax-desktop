@@ -7,11 +7,18 @@ const { DEFAULT_UA } = require('../extractors/common.cjs');
 const REPO_SLUG = 'vipvir/cinemax-desktop';
 
 function compareSemver(a, b) {
-  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < 3; i++) {
-    if ((pa[i] || 0) > (pb[i] || 0)) return 1;
-    if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+  const parse = (v) => {
+    const clean = String(v || '0.0.0').replace(/^v/i, '');
+    const [core, pre] = clean.split('-', 2);
+    const nums = core.split('.').map((n) => parseInt(n, 10) || 0);
+    const preNum = pre ? (parseInt(pre.replace(/^\D+/, ''), 10) || 0) : Infinity;
+    return [nums[0] || 0, nums[1] || 0, nums[2] || 0, pre ? 0 : 1, preNum];
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < pa.length; i++) {
+    if (pa[i] > pb[i]) return 1;
+    if (pa[i] < pb[i]) return -1;
   }
   return 0;
 }
@@ -26,8 +33,10 @@ async function checkForUpdate(currentVersion) {
     });
     if (!r.ok) return { ok: false, error: `HTTP ${r.status}` };
     const xml = await r.text();
-    const tagMatch = /releases\/tag\/(v?\d+\.\d+\.\d+)/i.exec(xml) || /<title>(v?\d+\.\d+\.\d+)<\/title>/i.exec(xml);
-    const latestTag = tagMatch?.[1] || '';
+    const isBetaBuild = /beta/i.test(String(currentVersion || ''));
+    const allTags = [...xml.matchAll(/releases\/tag\/(v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)/gi)].map((m) => m[1]);
+    const eligibleTags = isBetaBuild ? allTags : allTags.filter((t) => !/beta|alpha|rc/i.test(t));
+    const latestTag = eligibleTags[0] || allTags[0] || '';
     const latestVer = latestTag.replace(/^v/i, '');
     if (!latestVer) return { ok: true, hasUpdate: false, currentVersion };
 
