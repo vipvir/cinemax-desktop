@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "verify": "node -e \"const {execFileSync}=require('child_process');const fs=require('fs');for(const p of ['electron/main.cjs','electron/preload.cjs'])execFileSync('node',['--check',p],{stdio:'inherit'});for(const p of ['src/js/api.js','src/js/player.js','src/js/home.js','src/js/livetv.js','src/js/seriesReels.js','src/js/accountAdmin.js','src/js/app.js'])execFileSync('node',['--input-type=module','--check'],{input:fs.readFileSync(p),stdio:['pipe','inherit','inherit']});console.log('Syntax OK')\"",
-    "dist:win": "electron-builder --win nsis portable --x64",
+    "dist:win": "electron-builder --win nsis portable --x64 --publish never",
     "dist:dir": "electron-builder --win --dir --x64"
   },
   "keywords": [
