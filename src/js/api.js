@@ -14,19 +14,23 @@ const STORAGE_KEYS = {
   CONTINUE: 'cinemax_pc_continue',
   LIVE_HEALTH: 'cinemax_pc_live_health',
   LIVE_PREFS: 'cinemax_pc_live_prefs',
+  SIDEBAR_COLLAPSED: 'cinemax_pc_sidebar_collapsed',
 };
 
 export const state = {
   token: localStorage.getItem(STORAGE_KEYS.TOKEN) || '',
   user: JSON.parse(localStorage.getItem(STORAGE_KEYS.USER) || 'null'),
-  deviceInfo: { deviceId: 'pc_web_fallback', deviceName: 'CinemaX PC', platform: 'win32' },
+  deviceInfo: { deviceId: 'pc_web_fallback', deviceName: 'CinemaX PC', platform: 'win32', version: '2.0.0' },
   watchlist: JSON.parse(localStorage.getItem(STORAGE_KEYS.WATCHLIST) || '[]'),
   history: JSON.parse(localStorage.getItem(STORAGE_KEYS.HISTORY) || '[]'),
   continueWatch: JSON.parse(localStorage.getItem(STORAGE_KEYS.CONTINUE) || '[]'),
+  cachedHomeSections: null,
+  cachedLiveChannels: [],
   notices: [],
   packages: [],
   config: {},
   onAuthChange: null,
+  onOpenDetail: null,
 };
 
 export function esc(s) {
@@ -51,6 +55,14 @@ export function imgUrl(path, orig = false) {
   return (orig ? IMG_ORIG : IMG_W500) + path;
 }
 
+export function formatBytes(bytes) {
+  const b = Number(bytes || 0);
+  if (b <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+  return `${(b / (1024 ** i)).toFixed(i >= 2 ? 1 : 0)} ${units[i]}`;
+}
+
 export function countryToFlag(country) {
   switch (String(country || '').toLowerCase()) {
     case 'bangladesh': return '🇧🇩';
@@ -69,6 +81,21 @@ export function countryToFlag(country) {
     case 'south korea': return '🇰🇷';
     default: return '🌍';
   }
+}
+
+export function setAmbientAccent(seedStr = '') {
+  const el = document.getElementById('bgAmbilight');
+  if (!el) return;
+  if (!seedStr) {
+    el.style.background =
+      'radial-gradient(circle at 18% 8%, rgba(229, 9, 20, 0.14), transparent 44%), radial-gradient(circle at 84% 12%, rgba(0, 229, 255, 0.11), transparent 42%)';
+    return;
+  }
+  let hash = 0;
+  for (let i = 0; i < seedStr.length; i++) hash = ((hash << 5) - hash + seedStr.charCodeAt(i)) | 0;
+  const hue1 = Math.abs(hash) % 360;
+  const hue2 = (hue1 + 145) % 360;
+  el.style.background = `radial-gradient(circle at 22% 10%, hsla(${hue1}, 82%, 52%, 0.20), transparent 48%), radial-gradient(circle at 82% 18%, hsla(${hue2}, 85%, 54%, 0.14), transparent 45%)`;
 }
 
 export function isVipActive() {
@@ -148,69 +175,80 @@ export async function reelsGet(path, params = {}) {
   return res.json();
 }
 
-export async function resolveMediaStreams({ tmdbId, isSeries = false, season = 1, episode = 1, hotMediaId = null }) {
-  if (hotMediaId) {
-    const r = await seriesGet('stream', { id: hotMediaId, season, episode });
-    return {
-      direct: (r.streams || []).map((s) => ({
-        serverName: s.serverName || 'Hot Server',
-        quality: (s.quality || 'HD').toUpperCase(),
-        url: s.directUrl || '',
-        downloadUrl: s.downloadUrl || s.directUrl || '',
-        isEmbed: !!s.isEmbed,
-        isHls: !!s.isHls || String(s.directUrl || '').includes('.m3u8'),
-        headers: s.headers || {},
-        notes: s.notes || 'CinemaX Series CDN',
-      })),
-      externalWatchUrl: r.externalWatchUrl || '',
-    };
+/**
+ * Full parallel extraction via Electron Native IPC (11 direct providers + HTTP unpackers + Headless Sniffer).
+ * Falls back cleanly to direct HTTP call if running outside Electron.
+ */
+export async function resolveMediaStreams({
+  tmdbId,
+  isSeries = false,
+  season = 1,
+  episode = 1,
+  mediaTitle = '',
+  hotMediaId = null,
+  forceSniff = false,
+  onProgress = null,
+}) {
+  if (window.cinemaxNative?.extractStreams) {
+    const requestId = `ext_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    let unsub = null;
+    if (typeof onProgress === 'function' && window.cinemaxNative.onStreamProgress) {
+      unsub = window.cinemaxNative.onStreamProgress((ev) => {
+        if (ev.requestId === requestId) {
+          onProgress({
+            direct: ev.directStreams || [],
+            embeds: ev.embedServers || [],
+            stageLabel: ev.stageLabel || '',
+            done: !!ev.done,
+          });
+        }
+      });
+    }
+    try {
+      const res = await window.cinemaxNative.extractStreams({
+        requestId,
+        tmdbId: Number(tmdbId || 0),
+        isSeries: !!isSeries,
+        season: Number(season || 1),
+        episode: Number(episode || 1),
+        mediaTitle: String(mediaTitle || ''),
+        hotMediaId: hotMediaId || null,
+        forceSniff: !!forceSniff,
+      });
+      return {
+        direct: res?.directStreams || [],
+        embeds: res?.embedServers || [],
+        externalWatchUrl: '',
+      };
+    } finally {
+      if (unsub) unsub();
+    }
   }
 
+  // Fallback for plain browser mode
   const ep = isSeries ? `tv/${tmdbId}?season=${season}&episode=${episode}` : `movie/${tmdbId}`;
   const r = await fetch(`${STREAM_API}${ep}`, { headers: { Accept: 'application/json' } });
   const root = await r.json().catch(() => ({}));
-  const list = [...(root.streams || [])];
-  if (root.selectedStream) {
-    const selUrl = root.selectedStream.url || root.selectedStream.directUrl || root.selectedStream.direct_url;
-    if (selUrl && !list.some((x) => (x.url || x.directUrl || x.direct_url) === selUrl)) {
-      list.unshift(root.selectedStream);
-    }
-  }
-  const direct = [];
-  for (const item of list) {
-    const url = String(item.url || item.directUrl || item.direct_url || '').trim();
-    if (!url || /\b(172\.16\.|192\.168\.|10\.)/.test(url)) continue;
-    const name = String(item.name || item.provider || item.label || 'Direct Stream').trim();
-    if (isSeries && name.toLowerCase().includes('castle')) continue;
-    const hdrs = { ...(item.headers || {}) };
-    if (name.toLowerCase().includes('vixsrc')) hdrs.Referer = 'https://vixsrc.to/';
-    if (name.toLowerCase().includes('castle')) hdrs.Referer = 'https://castletv.net/';
-    const isHls = item.format === 'm3u8' || url.includes('.m3u8') || url.includes('m3u8-proxy');
-    direct.push({
-      serverName: name,
-      quality: String(item.quality || '1080P').toUpperCase(),
-      url,
-      downloadUrl: url,
-      isEmbed: false,
-      isHls,
-      headers: hdrs,
-      notes: isHls ? 'Master HLS Stream' : 'Direct Video Stream',
-    });
-  }
-  for (const emb of (root.embedServers || [])) {
-    const eUrl = String(emb.embedUrl || emb.url || '').trim();
-    if (!eUrl) continue;
-    direct.push({
-      serverName: emb.name || 'Embed Server',
-      quality: 'HD',
-      url: eUrl,
-      isEmbed: true,
-      isHls: false,
-      headers: {},
-      notes: 'Interactive Web Embed Player',
-    });
-  }
-  return { direct, externalWatchUrl: '' };
+  const direct = (root.streams || []).map((item) => ({
+    serverName: item.name || item.provider || 'Direct Stream',
+    quality: String(item.quality || '1080P').toUpperCase(),
+    url: String(item.url || item.directUrl || '').trim(),
+    downloadUrl: String(item.url || item.directUrl || '').trim(),
+    isEmbed: false,
+    isHls: item.format === 'm3u8' || String(item.url || '').includes('.m3u8'),
+    headers: item.headers || {},
+    notes: 'Direct Stream',
+  })).filter((x) => x.url);
+  const embeds = (root.embedServers || []).map((e) => ({
+    serverName: e.name || 'Embed Server',
+    quality: 'HD',
+    url: e.embedUrl || e.url || '',
+    isEmbed: true,
+    isHls: false,
+    headers: {},
+    notes: 'Web Embed Fallback',
+  })).filter((x) => x.url);
+  return { direct, embeds, externalWatchUrl: '' };
 }
 
 /* Watchlist, History & Continue Watching Sync */
@@ -242,7 +280,7 @@ export async function toggleWatchlist(item) {
 }
 
 export async function recordWatchProgress(item, progressSec = 0, durationSec = 0) {
-  const id = Number(item.id || 0);
+  const id = Number(item?.id || 0);
   if (!id) return;
   const entry = { ...item, progressSec: Math.round(progressSec), durationSec: Math.round(durationSec), updatedAt: Date.now() };
   state.history = [entry, ...state.history.filter((x) => Number(x.id) !== id)].slice(0, 60);
@@ -296,3 +334,10 @@ export const LivePrefs = {
     localStorage.setItem(STORAGE_KEYS.LIVE_PREFS, JSON.stringify(f));
   },
 };
+
+export function getSidebarCollapsed() {
+  return localStorage.getItem(STORAGE_KEYS.SIDEBAR_COLLAPSED) === '1';
+}
+export function setSidebarCollapsed(flag) {
+  localStorage.setItem(STORAGE_KEYS.SIDEBAR_COLLAPSED, flag ? '1' : '0');
+}

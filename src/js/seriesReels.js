@@ -1,5 +1,5 @@
-import { esc, imgUrl, reelsGet, seriesGet, toast } from './api.js';
-import { mediaCardHtml, openMediaDetail } from './home.js';
+import { esc, reelsGet, seriesGet, toast } from './api.js';
+import { closeDetailPage, mediaCardHtml, openMediaDetail } from './home.js';
 import { openVodPlayer } from './player.js';
 
 const REELS_TAGS = ['All', 'Romance', 'Billionaire', 'Revenge', 'CEO', 'Werewolf', 'Suspense', 'Action', 'Comedy', 'Fantasy'];
@@ -7,6 +7,7 @@ let activeReelsTag = 'All';
 let activeStudio = 'all';
 
 export async function renderHotSeriesTab(host) {
+  closeDetailPage();
   host.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
       <h2 style="margin:0">🔥 Hot Series &amp; Exclusive Originals</h2>
@@ -86,6 +87,7 @@ async function renderHotStudios(host, studioKey, secData) {
 }
 
 export async function renderReelsTab(host) {
+  closeDetailPage();
   host.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
       <h2 style="margin:0">🎬 Reels Drama (Short Series)</h2>

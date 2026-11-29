@@ -1,23 +1,37 @@
-const { app, BrowserWindow, ipcMain, session, shell, dialog } = require('electron');
+'use strict';
+
+const { app, BrowserWindow, ipcMain, session, shell, Tray, Menu, nativeImage, globalShortcut } = require('electron');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { pathToFileURL } = require('url');
 
-const DEFAULT_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const { DEFAULT_UA } = require('./extractors/common.cjs');
+const { extractAllStreams } = require('./extractors/providers.cjs');
+const { sniffEmbedStream } = require('./extractors/sniffer.cjs');
+const { DownloadManager } = require('./services/downloader.cjs');
+const { checkForUpdate, downloadUpdateAsset } = require('./services/updater.cjs');
+const { detectExternalPlayers, launchExternalPlayer } = require('./services/externalPlayers.cjs');
+const { DiscordRpcClient } = require('./services/discordRpc.cjs');
 
-/** Dynamic per-host/prefix header rules so protected HLS/MP4/ChartDrama/Embed URLs play smoothly. */
+const AD_BLOCK_HOSTS = [
+  'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
+  'popads.net', 'popcash.net', 'adsterra', 'juicyads', 'exoclick',
+  'trafficjunky', 'propellerads', 'profitablegatecpm', 'highperformanceformat',
+  'onclickalgo', 'topcreativeformat', 'waust.at', 'yandex.ru/metrika',
+  'mc.yandex.ru', 'acscdn.com', 'betteradsystem', 'histats.com',
+];
+
 const streamHeaderRules = new Map();
-streamHeaderRules.set('chartdrama.com', {
-  Referer: 'https://www.chartdrama.com/',
-  'User-Agent': DEFAULT_UA,
-});
-streamHeaderRules.set('dramabox', {
-  Referer: 'https://dramabox.dramafren.org/',
-  'User-Agent': DEFAULT_UA,
-});
+streamHeaderRules.set('chartdrama.com', { Referer: 'https://www.chartdrama.com/', 'User-Agent': DEFAULT_UA });
+streamHeaderRules.set('dramabox', { Referer: 'https://dramabox.dramafren.org/', 'User-Agent': DEFAULT_UA });
 
 let mainWindow = null;
+let tray = null;
+let downloadManager = null;
+let discordRpc = null;
+let savedNormalBounds = null;
+let isQuitting = false;
 
 function isSafeHttpUrl(raw) {
   try {
@@ -34,9 +48,9 @@ function getStablePcDeviceId() {
 }
 
 function createWindow() {
-  mainWindow = new BrowserWindow({
-    width: 1340,
-    height: 840,
+  const winOpts = {
+    width: 1380,
+    height: 860,
     minWidth: 1080,
     minHeight: 680,
     frame: false,
@@ -47,24 +61,63 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
+      backgroundThrottling: false,
     },
-  });
+  };
+  if (process.platform === 'win32') {
+    winOpts.backgroundMaterial = 'mica';
+  }
 
+  mainWindow = new BrowserWindow(winOpts);
   mainWindow.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isSafeHttpUrl(url)) shell.openExternal(url);
+    if (isSafeHttpUrl(url)) {
+      const low = url.toLowerCase();
+      if (!AD_BLOCK_HOSTS.some((h) => low.includes(h))) shell.openExternal(url);
+    }
     return { action: 'deny' };
+  });
+
+  mainWindow.on('close', (e) => {
+    if (!isQuitting && tray) {
+      e.preventDefault();
+      mainWindow.hide();
+    }
   });
 }
 
-function installNetworkHeaderHooks() {
+function createTray() {
+  try {
+    const icon = nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'icon.png'));
+    tray = new Tray(icon.isEmpty() ? undefined : icon.resize({ width: 16, height: 16 }));
+    const menu = Menu.buildFromTemplate([
+      { label: 'Show CinemaX Desktop', click: () => { mainWindow?.show(); mainWindow?.focus(); } },
+      { label: 'Jump to Live TV', click: () => { mainWindow?.show(); mainWindow?.webContents.send('app:navigate', 'livetv'); } },
+      { label: 'Offline Downloads', click: () => { mainWindow?.show(); mainWindow?.webContents.send('app:navigate', 'downloads'); } },
+      { type: 'separator' },
+      { label: 'Quit CinemaX', click: () => { isQuitting = true; app.quit(); } },
+    ]);
+    tray.setToolTip('CinemaX Desktop Pro');
+    tray.setContextMenu(menu);
+    tray.on('double-click', () => { mainWindow?.show(); mainWindow?.focus(); });
+  } catch { /* Non-fatal if tray unsupported */ }
+}
+
+function installNetworkHooks() {
   const ses = session.defaultSession;
+
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    const low = (details.url || '').toLowerCase();
+    if (AD_BLOCK_HOSTS.some((h) => low.includes(h))) {
+      return callback({ cancel: true });
+    }
+    callback({ cancel: false });
+  });
 
   ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
     const reqHeaders = { ...details.requestHeaders };
     const lowUrl = (details.url || '').toLowerCase();
-
     for (const [pattern, custom] of streamHeaderRules.entries()) {
       if (pattern && lowUrl.includes(pattern.toLowerCase())) {
         for (const [k, v] of Object.entries(custom || {})) {
@@ -78,7 +131,6 @@ function installNetworkHeaderHooks() {
   ses.webRequest.onHeadersReceived({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
     const headers = { ...details.responseHeaders };
     const lowUrl = (details.url || '').toLowerCase();
-    // Allow cross-origin HLS segments / thumbnails from registered media CDNs inside Desktop Electron
     if (!lowUrl.includes('moviesbuzz.top/user_api/panel.php')) {
       delete headers['access-control-allow-origin'];
       delete headers['Access-Control-Allow-Origin'];
@@ -96,28 +148,18 @@ async function executeStreamProbe(rawUrl, headersObj = {}, useRange = true) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 4500);
   try {
-    const reqHeaders = {
-      'User-Agent': DEFAULT_UA,
-      ...(useRange ? { Range: 'bytes=0-2047' } : {}),
-    };
+    const reqHeaders = { 'User-Agent': DEFAULT_UA, ...(useRange ? { Range: 'bytes=0-2047' } : {}) };
     if (headersObj && typeof headersObj === 'object') {
       for (const [k, v] of Object.entries(headersObj)) {
         if (k && v) reqHeaders[k] = String(v);
       }
     }
-
-    const res = await fetch(rawUrl, {
-      method: 'GET',
-      headers: reqHeaders,
-      redirect: 'follow',
-      signal: ctrl.signal,
-    });
+    const res = await fetch(rawUrl, { method: 'GET', headers: reqHeaders, redirect: 'follow', signal: ctrl.signal });
     if (useRange && res.status === 416) {
       clearTimeout(timer);
       return executeStreamProbe(rawUrl, headersObj, false);
     }
     if (res.status < 200 || res.status >= 400) return false;
-
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     const reader = res.body ? res.body.getReader() : null;
     if (!reader) return res.status === 200 || res.status === 206;
@@ -130,11 +172,7 @@ async function executeStreamProbe(rawUrl, headersObj = {}, useRange = true) {
       chunks.push(value);
       totalBytes += value.length;
     }
-    try {
-      await reader.cancel();
-    } catch {
-      // Ignore abort on partial close
-    }
+    try { await reader.cancel(); } catch { /* Ignore */ }
     if (totalBytes === 0) return false;
 
     const snip = Buffer.concat(chunks).toString('utf8', 0, Math.min(totalBytes, 2048));
@@ -150,8 +188,26 @@ async function executeStreamProbe(rawUrl, headersObj = {}, useRange = true) {
 }
 
 app.whenReady().then(() => {
-  installNetworkHeaderHooks();
+  installNetworkHooks();
   createWindow();
+  createTray();
+
+  discordRpc = new DiscordRpcClient();
+  downloadManager = new DownloadManager({
+    userDataDir: app.getPath('userData'),
+    downloadsDir: app.getPath('downloads'),
+    onUpdate: (payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('dl:update', payload);
+      }
+    },
+  });
+
+  // Global media key bridge for Windows keyboards/headsets
+  try {
+    globalShortcut.register('MediaPlayPause', () => mainWindow?.webContents.send('app:media-key', 'playpause'));
+    globalShortcut.register('MediaNextTrack', () => mainWindow?.webContents.send('app:media-key', 'next'));
+  } catch { /* Ignore if shortcut claimed */ }
 
   ipcMain.handle('app:device-info', () => ({
     deviceId: getStablePcDeviceId(),
@@ -167,17 +223,53 @@ app.whenReady().then(() => {
     else mainWindow.maximize();
     return mainWindow.isMaximized();
   });
-  ipcMain.handle('win:close', () => mainWindow?.close());
+  ipcMain.handle('win:close', () => {
+    isQuitting = true;
+    mainWindow?.close();
+  });
   ipcMain.handle('win:fullscreen', (_e, flag) => {
     if (!mainWindow) return false;
     const target = typeof flag === 'boolean' ? flag : !mainWindow.isFullScreen();
     mainWindow.setFullScreen(target);
     return mainWindow.isFullScreen();
   });
+  ipcMain.handle('win:set-mini-mode', (_e, flag) => {
+    if (!mainWindow) return false;
+    const enable = !!flag;
+    if (enable) {
+      if (mainWindow.isFullScreen()) mainWindow.setFullScreen(false);
+      if (mainWindow.isMaximized()) mainWindow.unmaximize();
+      if (!savedNormalBounds) savedNormalBounds = mainWindow.getBounds();
+      mainWindow.setMinimumSize(320, 190);
+      mainWindow.setSize(480, 285);
+      mainWindow.setAlwaysOnTop(true, 'floating');
+      return true;
+    } else {
+      mainWindow.setAlwaysOnTop(false);
+      mainWindow.setMinimumSize(1080, 680);
+      if (savedNormalBounds) {
+        mainWindow.setBounds(savedNormalBounds);
+        savedNormalBounds = null;
+      } else {
+        mainWindow.setSize(1380, 860);
+      }
+      return false;
+    }
+  });
 
   ipcMain.handle('app:open-external', async (_e, url) => {
     if (!isSafeHttpUrl(url)) return false;
     await shell.openExternal(url);
+    return true;
+  });
+
+  ipcMain.handle('app:reveal-file', (_e, filePath) => {
+    if (filePath) shell.showItemInFolder(filePath);
+    return true;
+  });
+
+  ipcMain.handle('app:open-downloads-dir', () => {
+    if (downloadManager) shell.openPath(downloadManager.downloadsDir);
     return true;
   });
 
@@ -199,19 +291,14 @@ app.whenReady().then(() => {
     try {
       const resp = await fetch(url, {
         method: options.method || 'GET',
-        headers: {
-          'User-Agent': DEFAULT_UA,
-          ...(options.headers || {}),
-        },
+        headers: { 'User-Agent': DEFAULT_UA, ...(options.headers || {}) },
         body: options.body || undefined,
         signal: ctrl.signal,
       });
       const text = await resp.text();
-      let data = null;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = text;
+      let data = text;
+      if (!options.rawText) {
+        try { data = JSON.parse(text); } catch { data = text; }
       }
       return { ok: resp.ok, status: resp.status, data };
     } catch (err) {
@@ -224,61 +311,72 @@ app.whenReady().then(() => {
   ipcMain.handle('live:probe-batch', async (_e, targets) => {
     if (!Array.isArray(targets)) return {};
     const out = {};
-    await Promise.all(
-      targets.slice(0, 30).map(async (t) => {
-        let hdrs = t.headers || {};
-        if (typeof t.headersJson === 'string' && t.headersJson.trim()) {
-          try {
-            hdrs = JSON.parse(t.headersJson);
-          } catch {
-            hdrs = {};
-          }
-        }
-        out[t.id] = await executeStreamProbe(t.url, hdrs, true);
-      })
-    );
+    await Promise.all(targets.slice(0, 30).map(async (t) => {
+      let hdrs = t.headers || {};
+      if (typeof t.headersJson === 'string' && t.headersJson.trim()) {
+        try { hdrs = JSON.parse(t.headersJson); } catch { hdrs = {}; }
+      }
+      out[t.id] = await executeStreamProbe(t.url, hdrs, true);
+    }));
     return out;
   });
 
-  ipcMain.handle('app:download', async (_e, { url, filename }) => {
-    if (!isSafeHttpUrl(url) || !mainWindow) return { ok: false, error: 'Invalid URL' };
-    const cleanName = String(filename || 'CinemaX-Video.mp4').replace(/[\\/:*?"<>|]+/g, '_');
-    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-      defaultPath: path.join(app.getPath('downloads'), cleanName),
-    });
-    if (canceled || !filePath) return { ok: false, canceled: true };
-
-    const ses = mainWindow.webContents.session;
-    const listener = (_evt, item) => {
-      if (item.getURL() !== url) return;
-      ses.removeListener('will-download', listener);
-      item.setSavePath(filePath);
-      item.on('updated', () => {
-        mainWindow?.webContents.send('app:download-progress', {
-          filename: cleanName,
-          received: item.getReceivedBytes(),
-          total: item.getTotalBytes(),
-          state: item.getState(),
-        });
-      });
-      item.once('done', (_e2, state) => {
-        mainWindow?.webContents.send('app:download-progress', {
-          filename: cleanName,
-          received: item.getReceivedBytes(),
-          total: item.getTotalBytes(),
-          state,
-          filePath,
-        });
-      });
+  // In-App Parallel Extraction + Headless Chromium Sniffer
+  ipcMain.handle('stream:extract', async (_e, params) => {
+    const requestId = params?.requestId || '';
+    const onProgress = (prog) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('stream:progress', { requestId, ...prog });
+      }
     };
-    ses.on('will-download', listener);
-    mainWindow.webContents.downloadURL(url);
-    return { ok: true, filePath };
+    return extractAllStreams(params, onProgress, sniffEmbedStream);
   });
+
+  ipcMain.handle('stream:sniff-embed', async (_e, embedStream) => {
+    return sniffEmbedStream(embedStream, 12000);
+  });
+
+  // Persistent Direct + HLS Segment Download Manager
+  ipcMain.handle('dl:list', () => downloadManager.list());
+  ipcMain.handle('dl:start', (_e, opts) => downloadManager.start(opts || {}));
+  ipcMain.handle('dl:cancel', (_e, id) => downloadManager.cancel(id));
+  ipcMain.handle('dl:remove', (_e, { id, deleteFile }) => downloadManager.remove(id, !!deleteFile));
+  ipcMain.handle('dl:file-url', (_e, filePath) => {
+    try { return filePath ? pathToFileURL(filePath).toString() : ''; } catch { return ''; }
+  });
+
+  // External Windows Desktop Players (VLC / PotPlayer / MPV / MPC-HC)
+  ipcMain.handle('player:list-external', () => detectExternalPlayers());
+  ipcMain.handle('player:launch-external', (_e, opts) => launchExternalPlayer(opts || {}));
+
+  // GitHub Auto-Updater
+  ipcMain.handle('app:check-update', () => checkForUpdate(app.getVersion()));
+  ipcMain.handle('app:download-update', async (_e, opts) => {
+    const res = await downloadUpdateAsset({
+      downloadUrl: opts.downloadUrl,
+      assetName: opts.assetName,
+      targetDir: app.getPath('downloads'),
+      onProgress: (p) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('app:update-progress', p);
+      },
+    });
+    if (res.ok && res.filePath) shell.showItemInFolder(res.filePath);
+    return res;
+  });
+
+  // Discord Rich Presence
+  ipcMain.handle('discord:set-activity', (_e, payload) => discordRpc.setActivity(payload));
+  ipcMain.handle('discord:set-enabled', (_e, flag) => { discordRpc.setEnabled(flag); return true; });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+  globalShortcut.unregisterAll();
+  discordRpc?.clear();
 });
 
 app.on('window-all-closed', () => {

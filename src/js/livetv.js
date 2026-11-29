@@ -1,6 +1,6 @@
-import { countryToFlag, esc, LivePrefs, toast, userApi } from './api.js';
-import { openLiveChannelWatch } from './player.js';
-import { showGridPopup } from './home.js';
+import { countryToFlag, esc, LivePrefs, state, toast, userApi } from './api.js';
+import { openLiveChannelWatch, openLiveMultiView } from './player.js';
+import { closeDetailPage, showGridPopup } from './home.js';
 
 let cachedHub = null;
 let selectedCountry = 'All';
@@ -59,7 +59,12 @@ function liveCardHtml(ch) {
   `;
 }
 
+export function getLivePool() {
+  return visiblePool();
+}
+
 export async function renderLiveTvTab(host, forceReload = false) {
+  closeDetailPage();
   if (!host.querySelector('#liveSectionsHost')) {
     host.innerHTML = `
       <div id="liveHero" class="hero-banner" style="min-height:260px"></div>
@@ -72,6 +77,7 @@ export async function renderLiveTvTab(host, forceReload = false) {
             <span id="liveMatchPill" class="kbd-hint hidden"></span>
             <button id="liveSearchClear" class="icon-mini ${liveSearchQuery ? '' : 'hidden'}">✕</button>
           </div>
+          <button id="liveMultiViewBtn" class="pill-btn blue" title="Watch 4 Live TV Channels Simultaneously">⊞ 2×2 Multi-View</button>
           <button id="liveRefreshBtn" class="pill-btn green" title="Refresh & Scan Channels">
             <span id="liveRefreshIcon">↻</span> Refresh
           </button>
@@ -96,6 +102,7 @@ export async function renderLiveTvTab(host, forceReload = false) {
   if (!cachedHub || forceReload) {
     try {
       cachedHub = await userApi('live/channels', 'GET');
+      state.cachedLiveChannels = cachedHub?.channels || [];
     } catch (err) {
       host.querySelector('#liveSectionsHost').innerHTML = `<div class="panel-box">⚠ Failed loading Live TV: ${esc(err.message)}</div>`;
       return;
@@ -134,6 +141,7 @@ function bindToolbarControls(host) {
     runClientScan(host, true);
   };
 
+  host.querySelector('#liveMultiViewBtn').onclick = () => openLiveMultiView(visiblePool());
   host.querySelector('#liveRefreshBtn').onclick = triggerManualScan;
   host.querySelector('#liveScanActionBtn').onclick = () => {
     if (isScanning) {
@@ -424,7 +432,7 @@ function openLive(ch) {
     return;
   }
   document.getElementById('genericModal').classList.add('hidden');
-  openLiveChannelWatch(ch, (nextCh) => openLive(nextCh));
+  openLiveChannelWatch(ch, (nextCh) => openLive(nextCh), visiblePool());
 }
 
 function paintLiveHero(host, heroList) {

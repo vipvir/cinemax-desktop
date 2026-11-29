@@ -3,26 +3,34 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CinemaX Desktop</title>
+  <title>CinemaX Desktop Pro</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Dynamic Ambilight Aura Backdrop -->
+  <div id="bgAmbilight" class="bg-ambilight"></div>
+
   <!-- Custom Dark Frameless Titlebar -->
   <header class="titlebar">
-    <div class="titlebar-brand" id="btnBrandHome">
-      <img src="../assets/icon.svg" alt="CinemaX" class="brand-icon" />
-      <span class="brand-text">CinemaX</span>
-      <span class="pro-badge">PC PRO</span>
+    <div class="titlebar-left">
+      <button id="sidebarToggleBtn" class="win-btn" title="Collapse / Expand Sidebar">☰</button>
+      <div class="titlebar-brand" id="btnBrandHome">
+        <img src="../assets/icon.svg" alt="CinemaX" class="brand-icon" />
+        <span class="brand-text">CinemaX</span>
+        <span class="pro-badge">PC PRO v2</span>
+      </div>
     </div>
 
     <div class="titlebar-search" id="globalSearchWrap">
       <span class="search-glyph">🔍</span>
-      <input id="globalSearchInput" type="text" placeholder="Search Movies, Series, Live TV, Reels (Ctrl+K)..." autocomplete="off" />
+      <input id="globalSearchInput" type="text" placeholder="Search Movies, TV, Live TV, Commands (Ctrl+K)..." autocomplete="off" />
       <button id="globalSearchClear" class="icon-mini hidden" title="Clear">✕</button>
-      <span class="kbd-hint">4K</span>
+      <span class="kbd-hint">Ctrl+K</span>
     </div>
 
     <div class="titlebar-actions">
+      <button id="btnMobileSync" class="pill-btn" title="Mobile QR Sync & Watch Party">📱 Sync / Party</button>
+      <button id="btnCheckUpdate" class="pill-btn hidden" title="New CinemaX Update Ready">⬆ Update</button>
       <button id="btnNoticeBell" class="pill-btn" title="Notices & Alerts">🔔 <span id="noticeBadge" class="mini-dot hidden"></span></button>
       <button id="btnHeaderCoins" class="pill-btn gold" title="Watch Coins & Check-in">🪙 <span id="headerCoinsVal">0</span></button>
       <button id="btnHeaderUser" class="pill-btn" title="Account & VIP">👤 <span id="headerUserName">Guest</span></button>
@@ -36,21 +44,23 @@
   </header>
 
   <div class="app-shell">
-    <!-- Left Frosted Sidebar Navigation -->
-    <aside class="sidebar">
+    <!-- Collapsible Frosted Glass Sidebar Navigation -->
+    <aside class="sidebar" id="appSidebar">
       <nav class="nav-list" id="sidebarNav">
-        <button class="nav-btn active" data-tab="home"><span>🏠</span><span>Home</span></button>
-        <button class="nav-btn" data-tab="livetv"><span>📡</span><span>Live TV</span></button>
-        <button class="nav-btn" data-tab="reels"><span>🎬</span><span>Reels Drama</span></button>
-        <button class="nav-btn" data-tab="hot"><span>🔥</span><span>Hot Series</span></button>
-        <button class="nav-btn" data-tab="explore"><span>🧭</span><span>Explore</span></button>
-        <button class="nav-btn" data-tab="watchlist"><span>🔖</span><span>Watchlist</span></button>
-        <button class="nav-btn" data-tab="profile"><span>👑</span><span>Profile &amp; VIP</span></button>
-        <button class="nav-btn admin-only hidden" data-tab="admin" id="navAdminBtn"><span>🛡️</span><span>Admin CP</span></button>
+        <button class="nav-btn active" data-tab="home"><span class="nav-ico">🏠</span><span class="nav-lbl">Home</span></button>
+        <button class="nav-btn" data-tab="livetv"><span class="nav-ico">📡</span><span class="nav-lbl">Live TV</span></button>
+        <button class="nav-btn" data-tab="reels"><span class="nav-ico">🎬</span><span class="nav-lbl">Reels Drama</span></button>
+        <button class="nav-btn" data-tab="hot"><span class="nav-ico">🔥</span><span class="nav-lbl">Hot Series</span></button>
+        <button class="nav-btn" data-tab="explore"><span class="nav-ico">🧭</span><span class="nav-lbl">Explore</span></button>
+        <button class="nav-btn" data-tab="downloads"><span class="nav-ico">⬇️</span><span class="nav-lbl">Downloads <span id="downloadsBadge" class="badge-count hidden">0</span></span></button>
+        <button class="nav-btn" data-tab="watchlist"><span class="nav-ico">🔖</span><span class="nav-lbl">Watchlist</span></button>
+        <button class="nav-btn" data-tab="profile"><span class="nav-ico">👑</span><span class="nav-lbl">Profile &amp; VIP</span></button>
+        <button class="nav-btn admin-only hidden" data-tab="admin" id="navAdminBtn"><span class="nav-ico">🛡️</span><span class="nav-lbl">Admin CP</span></button>
       </nav>
 
       <div class="sidebar-footer">
-        <button id="btnRequestContent" class="side-action-btn">📩 Request Movie / TV</button>
+        <button id="btnRequestContent" class="side-action-btn" title="Request Movie / TV"><span class="nav-ico">📩</span><span class="nav-lbl"> Request Title</span></button>
+        <button id="btnSidebarUpdate" class="side-action-btn secondary" title="Check GitHub Updates"><span class="nav-ico">↻</span><span class="nav-lbl"> Check Updates</span></button>
         <div id="serverStatusBadge" class="server-badge">⏳ Connecting...</div>
       </div>
     </aside>
@@ -58,18 +68,24 @@
     <!-- Main Scrollable Viewport -->
     <main class="main-viewport" id="mainViewport">
       <div id="tabContent" class="tab-content"></div>
+      <!-- Full-Canvas Cinemascope Detail View -->
+      <section id="detailPage" class="detail-page hidden"></section>
     </main>
   </div>
 
-  <!-- Media Detail & Episode Drawer Modal -->
-  <div id="detailModal" class="modal-backdrop hidden">
-    <div class="modal-card detail-card">
-      <button class="modal-close" id="detailClose">✕</button>
-      <div id="detailBody"></div>
+  <!-- Spotlight Command Palette (Ctrl+K) -->
+  <div id="cmdPaletteModal" class="modal-backdrop cmd-backdrop hidden">
+    <div class="cmd-card">
+      <div class="cmd-input-row">
+        <span>⚡</span>
+        <input id="cmdInput" type="text" placeholder="Type a movie, live channel, or '>command'..." autocomplete="off" />
+        <button class="pill-btn sm" id="cmdCloseBtn">ESC</button>
+      </div>
+      <div id="cmdResults" class="cmd-results"></div>
     </div>
   </div>
 
-  <!-- Unified Video / Live TV / Reels Theater Overlay -->
+  <!-- Unified Pro Video / Live TV / Reels Theater Overlay -->
   <div id="playerModal" class="modal-backdrop player-backdrop hidden">
     <div class="player-shell">
       <div class="player-topbar">
@@ -79,10 +95,12 @@
           <span id="playerMeta" class="player-meta"></span>
         </div>
         <div class="player-controls-top">
-          <button id="playerSpeedBtn" class="pill-btn sm">1.0x</button>
-          <select id="playerQualitySelect" class="select-sm hidden" title="Stream Quality"></select>
-          <button id="playerDownloadBtn" class="pill-btn sm hidden">⬇ Download</button>
-          <button id="playerFullscreenBtn" class="pill-btn sm">⛶ Fullscreen</button>
+          <span id="playerExtractBadge" class="extract-pill hidden">⚡ Extracting...</span>
+          <button id="playerBackupEmbedsBtn" class="pill-btn sm hidden" title="Show Backup Web Embeds">🌐 Web Embeds</button>
+          <button id="playerVlcBtn" class="pill-btn sm hidden" title="Open stream in VLC / MPV / PotPlayer">▶ VLC / MPV</button>
+          <button id="playerPartyBtn" class="pill-btn sm" title="Synced Watch Party">🍿 Party</button>
+          <button id="playerMiniBtn" class="pill-btn sm" title="Always-on-Top Mini Window (M)">🗗 Mini</button>
+          <button id="playerStatsBtn" class="pill-btn sm" title="Stats for Nerds (I)">📊</button>
           <button id="playerCloseBtn" class="pill-btn sm danger">✕ Close</button>
         </div>
       </div>
@@ -90,10 +108,49 @@
       <div class="player-layout">
         <div class="player-stage-col">
           <div class="video-stage" id="videoStage">
-            <video id="mainVideo" controls autoplay playsinline></video>
+            <video id="mainVideo" autoplay playsinline></video>
             <div id="embedHost" class="embed-host hidden"></div>
+            <div id="subtitleOverlay" class="subtitle-overlay hidden"></div>
+            <div id="statsHud" class="stats-hud hidden"></div>
+            <div id="subDrawer" class="sub-drawer hidden"></div>
             <div id="playerOverlayStatus" class="player-status hidden">⏳ Loading stream...</div>
+            <button id="miniRestoreBtn" class="mini-restore-btn hidden" title="Restore Full Window">⤢ Expand</button>
+
+            <!-- Custom Glass Player HUD (Replaces browser native bar) -->
+            <div id="playerHud" class="player-hud">
+              <div class="hud-progress-wrap" id="hudProgressWrap">
+                <div class="hud-progress-track">
+                  <div class="hud-progress-buffered" id="hudProgressBuffered"></div>
+                  <div class="hud-progress-fill" id="hudProgressFill"></div>
+                </div>
+                <span class="hud-hover-time hidden" id="hudHoverTime">0:00</span>
+              </div>
+
+              <div class="hud-controls-row">
+                <div class="hud-group">
+                  <button class="hud-btn" id="hudPlayBtn" title="Play / Pause (Space)">▶</button>
+                  <button class="hud-btn" id="hudBack10Btn" title="-10s (Left)">↺10</button>
+                  <button class="hud-btn" id="hudFwd10Btn" title="+10s (Right)">10↻</button>
+                  <button class="hud-btn hidden" id="hudNextEpBtn" title="Next Episode">⏭</button>
+                  <span class="hud-time" id="hudTimeText">0:00 / 0:00</span>
+                </div>
+
+                <div class="hud-group">
+                  <button class="hud-btn" id="hudMuteBtn" title="Mute (M)">🔊</button>
+                  <input type="range" id="hudVolSlider" class="hud-vol" min="0" max="1" step="0.02" value="1" />
+                  <button class="pill-btn sm" id="hudBoostBtn" title="Software Audio Boost">100%</button>
+                  <select id="hudAudioSelect" class="select-sm hidden" title="Audio Track"></select>
+                  <select id="hudQualitySelect" class="select-sm hidden" title="Video Quality"></select>
+                  <button class="pill-btn sm" id="hudSubBtn" title="Subtitles & Auto-Translate">CC</button>
+                  <button class="pill-btn sm" id="hudSpeedBtn" title="Playback Speed">1.0x</button>
+                  <button class="pill-btn sm" id="hudAspectBtn" title="Aspect Ratio">Fit</button>
+                  <button class="pill-btn sm green hidden" id="hudDownloadBtn" title="Save Offline (MP4 / HLS)">⬇ Save</button>
+                  <button class="hud-btn" id="hudFullscreenBtn" title="Fullscreen (F)">⛶</button>
+                </div>
+              </div>
+            </div>
           </div>
+
           <div id="playerServersBar" class="servers-bar"></div>
           <div id="playerEpisodesBar" class="episodes-inline-bar hidden"></div>
         </div>
@@ -102,7 +159,21 @@
     </div>
   </div>
 
-  <!-- Generic / Auth / Grid / Request / Notice Modal -->
+  <!-- 2x2 Live TV Multi-View Overlay -->
+  <div id="multiViewModal" class="modal-backdrop player-backdrop hidden">
+    <div class="player-shell">
+      <div class="player-topbar">
+        <div class="player-title-wrap">
+          <span class="live-pill">⊞ MULTI-VIEW</span>
+          <h3>Live TV 2×2 Quad Theater</h3>
+        </div>
+        <button id="multiViewCloseBtn" class="pill-btn sm danger">✕ Exit Multi-View</button>
+      </div>
+      <div id="multiViewGrid" class="multiview-grid"></div>
+    </div>
+  </div>
+
+  <!-- Generic / Auth / Grid / Request / Notice / QR / Party Modal -->
   <div id="genericModal" class="modal-backdrop hidden">
     <div class="modal-card generic-card">
       <button class="modal-close" id="genericClose">✕</button>

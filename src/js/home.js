@@ -1,8 +1,9 @@
 import {
   esc, imgUrl, isInWatchlist, resolveMediaStreams, seriesGet,
-  state, tmdbGet, toast, toggleWatchlist, userApi,
+  setAmbientAccent, state, tmdbGet, toast, toggleWatchlist, userApi,
 } from './api.js';
-import { openVodPlayer } from './player.js';
+import { openVodPlayer, updateVodStreamsLive } from './player.js';
+import { openSyncAndPartyModal, partyState, startWatchPartySync } from './partyQr.js';
 
 let cachedSections = null;
 let heroTimer = null;
@@ -18,6 +19,17 @@ const QUICK_CHIPS = [
   { key: 'anime', label: '🎌 Anime' },
 ];
 
+export function closeDetailPage() {
+  const dp = document.getElementById('detailPage');
+  const tc = document.getElementById('tabContent');
+  if (dp) {
+    dp.classList.add('hidden');
+    dp.innerHTML = '';
+  }
+  tc?.classList.remove('hidden');
+  setAmbientAccent('');
+}
+
 export function mediaCardHtml(item) {
   const title = item.title || item.name || item.original_title || 'Untitled';
   const poster = imgUrl(item.poster_path || item.posterUrl || item.backdrop_path);
@@ -29,19 +41,28 @@ export function mediaCardHtml(item) {
       <img class="media-poster" loading="lazy" src="${esc(poster)}" onerror="this.style.opacity=0.2" />
       <span class="card-badge">${item.hotMediaId ? '🔥 HOT' : type}</span>
       ${score > 0 ? `<span class="card-rating">★ ${score.toFixed(1)}</span>` : ''}
+      <div class="card-hover-overlay">
+        <button class="card-quick-play" data-qplay="${esc(item.id)}" title="Quick Play Direct Stream">▶ Play</button>
+      </div>
       <div class="card-body">
         <div class="card-title">${esc(title)}</div>
-        <div class="card-sub">${esc(year || 'HD')} • ${item.hotMediaId ? esc(item.studioName || 'Exclusive') : 'Stream 4K'}</div>
+        <div class="card-sub">${esc(year || 'HD')} • ${item.hotMediaId ? esc(item.studioName || 'Exclusive') : '4K Direct'}</div>
       </div>
     </div>
   `;
 }
 
 export function bindCardClicks(container, itemsById) {
+  container.querySelectorAll('[data-qplay]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const item = itemsById.get(String(btn.dataset.qplay));
+      if (item) quickPlayItem(item);
+    };
+  });
   container.querySelectorAll('.media-card').forEach((card) => {
     card.onclick = () => {
-      const id = card.dataset.mid;
-      const item = itemsById.get(String(id));
+      const item = itemsById.get(String(card.dataset.mid));
       if (item) openMediaDetail(item);
     };
   });
@@ -56,16 +77,17 @@ function renderHeroBanner(host, heroItems, onWatch, onInfo) {
     const it = heroItems[idx];
     const title = it.title || it.name || 'Featured';
     const bg = imgUrl(it.backdrop_path || it.poster_path || it.posterUrl, true);
+    setAmbientAccent(title);
     host.innerHTML = `
       <img class="hero-bg" src="${esc(bg)}" alt="" />
       <div class="hero-gradient">
         <div class="hero-info">
           <span class="hero-tag">★ ${Number(it.vote_average || 8.0).toFixed(1)} • ${(it.media_type === 'tv' || !it.title) ? 'SERIES SPOTLIGHT' : 'FEATURED MOVIE'}</span>
           <h1>${esc(title)}</h1>
-          <p>${esc(it.overview || 'Stream in crisp 4K / 1080p HDR with multi-server backup.')}</p>
+          <p>${esc(it.overview || 'Stream in crisp 4K / 1080p HDR with multi-server direct extraction.')}</p>
           <div class="hero-actions">
             <button class="primary-btn" id="heroWatchAction">▶ Watch Now</button>
-            <button class="secondary-btn" id="heroInfoAction">ℹ Details</button>
+            <button class="secondary-btn" id="heroInfoAction">ℹ Full Details</button>
           </div>
         </div>
         <div class="hero-nav-dots">
@@ -92,8 +114,9 @@ function skeletonHtml() {
 }
 
 export async function renderHomeTab(host) {
+  closeDetailPage();
   host.innerHTML = `
-    <div id="homeHero" class="hero-banner" style="min-height:310px"></div>
+    <div id="homeHero" class="hero-banner" style="min-height:330px"></div>
     <div class="chips-row" id="homeChips"></div>
     <div id="homeSections">${skeletonHtml()}${skeletonHtml()}</div>
   `;
@@ -122,7 +145,9 @@ export async function renderHomeTab(host) {
         tmdbGet('discover/tv', { with_genres: '16', with_original_language: 'ja', sort_by: 'popularity.desc', page: 1 }),
         seriesGet('sections').catch(() => ({ featured: [] })),
       ]);
-      const hotNorm = (asianHot.featured || []).map((x) => ({ ...x, hotMediaId: x.id, id: x.id, poster_path: x.poster, backdrop_path: x.backdrop, media_type: 'tv' }));
+      const hotNorm = (asianHot.featured || []).map((x) => ({
+        ...x, hotMediaId: x.id, id: x.id, poster_path: x.poster, backdrop_path: x.backdrop, media_type: 'tv',
+      }));
       cachedSections = {
         trending: trend.results || [],
         nowPlaying: nowPlay.results || [],
@@ -134,6 +159,7 @@ export async function renderHomeTab(host) {
         anime: (anime.results || []).map((x) => ({ ...x, media_type: 'tv' })),
         asianHot: hotNorm,
       };
+      state.cachedHomeSections = cachedSections;
     } catch (err) {
       host.querySelector('#homeSections').innerHTML = `<div class="panel-box">⚠ Failed to load catalog: ${esc(err.message)} <button class="pill-btn sm" id="retryHomeBtn">↻ Retry</button></div>`;
       host.querySelector('#retryHomeBtn')?.addEventListener('click', () => { cachedSections = null; renderHomeTab(host); });
@@ -173,7 +199,9 @@ export async function renderHomeTab(host) {
 
     shelves.forEach((s) => s.items.forEach((it) => itemsMap.set(String(it.id), it)));
 
-    const heroPool = (activeChip === 'asian' && cachedSections.asianHot.length) ? cachedSections.asianHot.slice(0, 8) : cachedSections.trending.slice(0, 8);
+    const heroPool = (activeChip === 'asian' && cachedSections.asianHot.length)
+      ? cachedSections.asianHot.slice(0, 8)
+      : cachedSections.trending.slice(0, 8);
     renderHeroBanner(host.querySelector('#homeHero'), heroPool, (it) => quickPlayItem(it), (it) => openMediaDetail(it));
 
     secHost.innerHTML = shelves.map((s, idx) => `
@@ -193,7 +221,360 @@ export async function renderHomeTab(host) {
   paintSections();
 }
 
+export function showGridPopup(title, items) {
+  const modal = document.getElementById('genericModal');
+  const body = document.getElementById('genericBody');
+  const map = new Map(items.map((i) => [String(i.id), i]));
+  body.innerHTML = `
+    <h2 style="margin:0 0 14px">${esc(title)}</h2>
+    <div class="media-grid">${items.map(mediaCardHtml).join('')}</div>
+  `;
+  bindCardClicks(body, map);
+  modal.classList.remove('hidden');
+}
+
+export async function quickPlayItem(item) {
+  const isSeries = item.media_type === 'tv' || (!item.title && !!item.name);
+  return playSpecificEpisode(item, item.targetSeason || 1, item.targetEpisode || 1, []);
+}
+
+function openTrailerModal(title, ytKey) {
+  const modal = document.getElementById('genericModal');
+  const body = document.getElementById('genericBody');
+  body.innerHTML = `
+    <h3 style="margin:0 0 12px">🎬 Official Trailer — ${esc(title)}</h3>
+    <div style="position:relative;padding-top:56.25%;background:#000;border-radius:12px;overflow:hidden">
+      <webview src="https://www.youtube.com/embed/${esc(ytKey)}?autoplay=1" style="position:absolute;inset:0;width:100%;height:100%"></webview>
+    </div>
+  `;
+  modal.classList.remove('hidden');
+}
+
+async function openActorFilmography(personId, actorName) {
+  const modal = document.getElementById('genericModal');
+  const body = document.getElementById('genericBody');
+  modal.classList.remove('hidden');
+  body.innerHTML = `<div style="padding:20px;color:var(--muted)">⏳ Loading credits for ${esc(actorName)}...</div>`;
+  try {
+    const cr = await tmdbGet(`person/${personId}/combined_credits`);
+    const list = (cr.cast || [])
+      .filter((x) => (x.media_type === 'movie' || x.media_type === 'tv') && (x.poster_path || x.backdrop_path))
+      .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+      .slice(0, 36);
+    const map = new Map(list.map((i) => [String(i.id), i]));
+    body.innerHTML = `
+      <h2 style="margin:0 0 14px">🎭 ${esc(actorName)} — Filmography (${list.length})</h2>
+      <div class="media-grid">${list.map(mediaCardHtml).join('')}</div>
+    `;
+    bindCardClicks(body, map);
+  } catch (err) {
+    body.innerHTML = `<div class="panel-box">${esc(err.message)}</div>`;
+  }
+}
+
+export async function openMediaDetail(item) {
+  document.getElementById('genericModal')?.classList.add('hidden');
+  const tc = document.getElementById('tabContent');
+  const dp = document.getElementById('detailPage');
+  tc?.classList.add('hidden');
+  dp.classList.remove('hidden');
+  document.getElementById('mainViewport').scrollTop = 0;
+
+  if (item.hotMediaId || String(item.id).startsWith('hot_')) {
+    return openHotDetail(item, dp);
+  }
+
+  const isSeries = item.media_type === 'tv' || (!item.title && !!item.name);
+  const title = item.title || item.name || 'Media Detail';
+  setAmbientAccent(title);
+  dp.innerHTML = `
+    <div style="margin-bottom:12px"><button class="pill-btn" id="detailBackBtn">← Back</button></div>
+    <div class="panel-box" style="padding:40px;text-align:center;color:var(--muted)">⏳ Loading Cinemascope details for ${esc(title)}...</div>
+  `;
+  dp.querySelector('#detailBackBtn').onclick = closeDetailPage;
+
+  try {
+    const [det, recs] = await Promise.all([
+      tmdbGet(`${isSeries ? 'tv' : 'movie'}/${item.id}`, { append_to_response: 'credits,videos,images' }),
+      tmdbGet(`${isSeries ? 'tv' : 'movie'}/${item.id}/recommendations`, { page: 1 }).catch(() => ({ results: [] })),
+    ]);
+
+    const merged = { ...item, ...det, media_type: isSeries ? 'tv' : 'movie' };
+    const genres = (det.genres || []).map((g) => g.name).join(' • ');
+    const cast = (det.credits?.cast || []).slice(0, 12);
+    const seasons = (det.seasons || []).filter((s) => s.season_number > 0);
+    const recList = recs.results || [];
+    const saved = isInWatchlist(merged.id);
+    const trailer = (det.videos?.results || []).find((v) => v.site === 'YouTube' && (v.type === 'Trailer' || v.type === 'Teaser'));
+    const enLogo = (det.images?.logos || []).find((l) => l.iso_639_1 === 'en' || !l.iso_639_1);
+    const bgUrl = imgUrl(det.backdrop_path || item.backdrop_path || det.poster_path, true);
+    const posterUrl = imgUrl(det.poster_path || item.poster_path);
+
+    dp.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <button class="pill-btn" id="detailBackBtn">← Back to Browse</button>
+        <span class="hero-tag" style="margin:0">${isSeries ? 'TV SERIES' : 'FEATURE FILM'} • TMDB #${merged.id}</span>
+      </div>
+
+      <div class="detail-hero">
+        <img class="detail-hero-bg" src="${esc(bgUrl)}" alt="" />
+        <div class="detail-hero-shade">
+          <img class="detail-poster" src="${esc(posterUrl)}" />
+          <div style="flex:1;min-width:280px">
+            <span class="hero-tag">★ ${Number(det.vote_average || 0).toFixed(1)} • ${esc(String(det.release_date || det.first_air_date || '').slice(0, 4))} ${det.runtime ? `• ${det.runtime}m` : ''}</span>
+            ${enLogo?.file_path ? `<img class="detail-logo-img" src="${esc(imgUrl(enLogo.file_path))}" alt="${esc(det.title || det.name || title)}" />` : `<h1 style="margin:6px 0;font-size:32px">${esc(det.title || det.name || title)}</h1>`}
+            <div style="font-size:13px;color:var(--cyan);margin-bottom:10px;font-weight:600">${esc(genres)}</div>
+            <p style="font-size:14px;line-height:1.55;color:#E2E8F0;max-width:740px">${esc(det.overview || '')}</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+              <button class="primary-btn" id="detPlayBtn">▶ Watch Now (Auto Extract)</button>
+              ${trailer ? `<button class="secondary-btn" id="detTrailerBtn">🎬 Watch Trailer</button>` : ''}
+              <button class="secondary-btn" id="detWlBtn">${saved ? '✓ In Watchlist' : '+ Watchlist'}</button>
+              <button class="pill-btn gold" id="detPartyBtn">🍿 Watch Party / 📱 QR</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      ${isSeries && seasons.length ? `
+        <div class="panel-box">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:10px">
+            <h3 style="margin:0">📺 Seasons &amp; Episodes</h3>
+            <select id="detSeasonSelect" class="select-sm" style="padding:7px 12px;font-size:13px">
+              ${seasons.map((s) => `<option value="${s.season_number}">Season ${s.season_number} (${s.episode_count || ''} Ep)</option>`).join('')}
+            </select>
+          </div>
+          <div id="detEpisodesHost" class="ep-rich-grid"></div>
+        </div>
+      ` : ''}
+
+      ${cast.length ? `
+        <div class="panel-box">
+          <h3 style="margin:0 0 10px">🎭 Top Cast (Click Actor for Filmography)</h3>
+          <div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:6px">
+            ${cast.map((c) => `
+              <div class="cast-pill" data-actor="${c.id}" data-aname="${esc(c.name)}">
+                <img src="${esc(imgUrl(c.profile_path))}" style="width:74px;height:74px;object-fit:cover;border-radius:50%;border:1px solid var(--border);background:#1E293B" onerror="this.style.opacity=0.2" />
+                <div style="font-weight:700;font-size:11.5px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</div>
+                <div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.character || '')}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <div id="detCommentsSection"></div>
+
+      ${recList.length ? `
+        <div style="margin-top:18px">
+          <div class="section-header"><h2>✨ Similar &amp; Recommended</h2></div>
+          <div class="media-row" id="detRecRow">${recList.slice(0, 14).map(mediaCardHtml).join('')}</div>
+        </div>
+      ` : ''}
+    `;
+
+    dp.querySelector('#detailBackBtn').onclick = closeDetailPage;
+    dp.querySelector('#detPlayBtn').onclick = () => playSpecificEpisode(merged, item.targetSeason || 1, item.targetEpisode || 1);
+    dp.querySelector('#detTrailerBtn')?.addEventListener('click', () => openTrailerModal(merged.title || merged.name, trailer.key));
+
+    const wlBtn = dp.querySelector('#detWlBtn');
+    wlBtn.onclick = async () => {
+      await toggleWatchlist(merged);
+      wlBtn.textContent = isInWatchlist(merged.id) ? '✓ In Watchlist' : '+ Watchlist';
+    };
+
+    dp.querySelector('#detPartyBtn').onclick = () => {
+      openSyncAndPartyModal({
+        activeMedia: merged,
+        season: Number(dp.querySelector('#detSeasonSelect')?.value || 1),
+        episode: 1,
+        onJoinedRoom: (room, isHost) => {
+          playSpecificEpisode(merged, room.seasonNumber || 1, room.episodeNumber || 1);
+          startWatchPartySync({
+            roomCode: room.roomCode,
+            isHost,
+            getVideoState: () => {
+              const v = document.getElementById('mainVideo');
+              return { currentTime: v?.currentTime || 0, playing: v ? !v.paused : true, season: room.seasonNumber || 1, episode: room.episodeNumber || 1 };
+            },
+            onGuestSync: (rm) => {
+              const v = document.getElementById('mainVideo');
+              if (!v) return;
+              const target = (rm.positionMs || 0) / 1000;
+              if (Math.abs(v.currentTime - target) > 3.5) v.currentTime = target;
+              if (rm.isPlaying && v.paused) v.play().catch(() => {});
+              else if (!rm.isPlaying && !v.paused) v.pause();
+            },
+          });
+        },
+      });
+    };
+
+    dp.querySelectorAll('[data-actor]').forEach((el) => {
+      el.onclick = () => openActorFilmography(el.dataset.actor, el.dataset.aname);
+    });
+
+    if (isSeries && seasons.length) {
+      const sSel = dp.querySelector('#detSeasonSelect');
+      const loadSeason = async (sNum) => {
+        const epHost = dp.querySelector('#detEpisodesHost');
+        epHost.innerHTML = `<span style="color:var(--muted)">⏳ Loading Season ${sNum} episodes...</span>`;
+        try {
+          const sd = await tmdbGet(`tv/${merged.id}/season/${sNum}`);
+          const eps = sd.episodes || [];
+          epHost.innerHTML = eps.map((ep) => `
+            <div class="ep-rich-card" data-ep="${ep.episode_number}">
+              ${ep.still_path ? `<img class="ep-still" loading="lazy" src="${esc(imgUrl(ep.still_path))}" />` : ''}
+              <div class="ep-body">
+                <div style="font-size:11px;color:var(--cyan);font-weight:700">EP ${ep.episode_number}${ep.runtime ? ` • ${ep.runtime}m` : ''}</div>
+                <div style="font-weight:700;font-size:13px;margin:2px 0">${esc(ep.name || `Episode ${ep.episode_number}`)}</div>
+                <div style="font-size:11.5px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(ep.overview || '')}</div>
+              </div>
+            </div>
+          `).join('');
+          epHost.querySelectorAll('[data-ep]').forEach((b) => {
+            b.onclick = () => playSpecificEpisode(merged, sNum, Number(b.dataset.ep), eps);
+          });
+        } catch {
+          epHost.innerHTML = `<span style="color:var(--muted)">Could not load episode list</span>`;
+        }
+      };
+      sSel.onchange = () => loadSeason(Number(sSel.value));
+      loadSeason(Number(sSel.value));
+    }
+
+    if (recList.length) {
+      bindCardClicks(dp.querySelector('#detRecRow'), new Map(recList.map((r) => [String(r.id), { ...r, media_type: isSeries ? 'tv' : 'movie' }])));
+    }
+    loadCommentsBlock(dp.querySelector('#detCommentsSection'), merged.id);
+  } catch (err) {
+    dp.innerHTML = `
+      <button class="pill-btn" id="detailBackBtn">← Back</button>
+      <div class="panel-box" style="margin-top:14px">Failed loading detail: ${esc(err.message)}</div>
+    `;
+    dp.querySelector('#detailBackBtn').onclick = closeDetailPage;
+  }
+}
+
+export async function playSpecificEpisode(item, season = 1, episode = 1, episodes = []) {
+  const isSeries = item.media_type === 'tv' || !!item.hotMediaId || (!item.title && !!item.name);
+  const title = item.title || item.name || 'CinemaX Stream';
+  const year = String(item.release_date || item.first_air_date || '').slice(0, 4);
+  const searchTitle = year && !title.includes(year) ? `${title} (${year})` : title;
+
+  await openVodPlayer({
+    title,
+    meta: isSeries ? `Season ${season} • Episode ${episode}` : 'Feature Film',
+    streams: [],
+    embeds: [],
+    item,
+    subCtx: { tmdbId: item.id, isSeries, season, episode },
+    episodes,
+    currentEpIndex: Math.max(0, episode - 1),
+    onSelectEpisode: (idx) => playSpecificEpisode(item, season, (episodes[idx]?.episode_number || idx + 1), episodes),
+    extracting: true,
+  });
+
+  try {
+    const res = await resolveMediaStreams({
+      tmdbId: item.id,
+      isSeries,
+      season,
+      episode,
+      mediaTitle: searchTitle,
+      hotMediaId: item.hotMediaId || null,
+      onProgress: (prog) => {
+        updateVodStreamsLive(prog);
+      },
+    });
+    await updateVodStreamsLive({
+      direct: res.direct,
+      embeds: res.embeds,
+      done: true,
+    });
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function openHotDetail(item, dp) {
+  const hotId = item.hotMediaId || item.id;
+  try {
+    const d = await seriesGet('detail', { id: hotId });
+    const m = d.media || item;
+    const seasons = d.seasons || [];
+    const bgUrl = imgUrl(m.backdrop || m.poster || item.poster_path, true);
+    dp.innerHTML = `
+      <div style="margin-bottom:12px"><button class="pill-btn" id="detailBackBtn">← Back</button></div>
+      <div class="detail-hero">
+        <img class="detail-hero-bg" src="${esc(bgUrl)}" alt="" />
+        <div class="detail-hero-shade">
+          <img class="detail-poster" src="${esc(imgUrl(m.poster || item.poster_path))}" />
+          <div style="flex:1;min-width:280px">
+            <span class="hero-tag">🔥 HOT SERIES • ${esc(m.studioName || 'Exclusive')}</span>
+            <h1 style="margin:6px 0">${esc(m.title)}</h1>
+            <p style="font-size:14px;color:#CBD5E1">${esc(m.overview || 'Uncensored streaming series.')}</p>
+            <button class="primary-btn" id="hotPlayFirstBtn" style="margin-top:10px">▶ Watch Episode 1</button>
+          </div>
+        </div>
+      </div>
+      <div class="panel-box" id="hotSeasonsBox">
+        ${seasons.map((s) => `
+          <h4 style="margin:12px 0 8px">Season ${s.seasonNumber}</h4>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${(s.episodes || []).map((e) => `
+              <button class="pill-btn sm" data-hs="${s.seasonNumber}" data-he="${e.episodeNumber}">▶ E${e.episodeNumber}: ${esc(e.title || '')}</button>
+            `).join('')}
+          </div>
+        `).join('')}
+      </div>
+    `;
+    dp.querySelector('#detailBackBtn').onclick = closeDetailPage;
+    const hotItem = { ...m, hotMediaId: hotId, media_type: 'tv' };
+    dp.querySelector('#hotPlayFirstBtn').onclick = () => playSpecificEpisode(hotItem, 1, 1);
+    dp.querySelectorAll('[data-he]').forEach((b) => {
+      b.onclick = () => playSpecificEpisode(hotItem, Number(b.dataset.hs), Number(b.dataset.he));
+    });
+  } catch (err) {
+    dp.innerHTML = `<button class="pill-btn" id="detailBackBtn">← Back</button><div class="panel-box" style="margin-top:12px">Failed: ${esc(err.message)}</div>`;
+    dp.querySelector('#detailBackBtn').onclick = closeDetailPage;
+  }
+}
+
+async function loadCommentsBlock(host, tmdbId) {
+  if (!host || !tmdbId || Number.isNaN(Number(tmdbId))) return;
+  try {
+    const r = await userApi(`media/${tmdbId}/comments`, 'GET');
+    const cmts = r.comments || [];
+    host.innerHTML = `
+      <div class="panel-box">
+        <h3 style="margin:0 0 10px">💬 Community Reviews (${cmts.length}) • ${r.avgRating ? `★ ${r.avgRating}` : 'Be first to review'}</h3>
+        <div style="display:flex;gap:8px;margin-bottom:10px">
+          <input id="cmtInput" class="field-input" placeholder="${state.token ? 'Write a comment or review...' : 'Sign in to leave a review'}" />
+          <select id="cmtRate" class="select-sm">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}">${n}★</option>`).join('')}</select>
+          <button id="cmtSendBtn" class="pill-btn crimson">Post</button>
+        </div>
+        ${cmts.slice(0, 8).map((c) => `
+          <div style="border-top:1px solid var(--border);padding:8px 0;font-size:12.5px">
+            <b>${esc(c.userName)}</b> <span style="color:var(--gold)">★${c.rating}</span>
+            <div style="color:#CBD5E1;margin-top:2px">${esc(c.comment)}</div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    host.querySelector('#cmtSendBtn').onclick = async () => {
+      if (!state.token) return toast('Please sign in first');
+      const txt = host.querySelector('#cmtInput').value.trim();
+      const rating = Number(host.querySelector('#cmtRate').value || 5);
+      if (!txt) return;
+      await userApi(`media/${tmdbId}/comments`, 'POST', { comment: txt, rating });
+      toast('Comment posted!');
+      loadCommentsBlock(host, tmdbId);
+    };
+  } catch { /* Ignore */ }
+}
+
 export async function renderExploreTab(host) {
+  closeDetailPage();
   host.innerHTML = `
     <div class="panel-box">
       <h2 style="margin:0 0 12px">🧭 Explore CinemaX Catalog</h2>
@@ -228,7 +609,6 @@ export async function renderExploreTab(host) {
     <div id="exploreGridHost">${skeletonHtml()}</div>
   `;
 
-  let page = 1;
   const run = async () => {
     const type = host.querySelector('#expType').value;
     const genre = host.querySelector('#expGenre').value;
@@ -236,7 +616,7 @@ export async function renderExploreTab(host) {
     const gridHost = host.querySelector('#exploreGridHost');
     gridHost.innerHTML = skeletonHtml();
     try {
-      const q = { sort_by: 'popularity.desc', page };
+      const q = { sort_by: 'popularity.desc', page: 1 };
       if (genre) q.with_genres = genre;
       if (lang) q.with_original_language = lang;
       const r = await tmdbGet(`discover/${type}`, q);
@@ -248,11 +628,12 @@ export async function renderExploreTab(host) {
       gridHost.innerHTML = `<div class="panel-box">Error: ${esc(err.message)}</div>`;
     }
   };
-  host.querySelector('#expRunBtn').onclick = () => { page = 1; run(); };
+  host.querySelector('#expRunBtn').onclick = run;
   run();
 }
 
 export function renderWatchlistTab(host) {
+  closeDetailPage();
   const list = state.watchlist;
   const hist = state.history;
   const map = new Map([...list, ...hist].map((i) => [String(i.id), i]));
@@ -264,254 +645,4 @@ export function renderWatchlistTab(host) {
     ${hist.length ? `<div class="media-grid" id="histGrid">${hist.map(mediaCardHtml).join('')}</div>` : `<div class="panel-box" style="color:var(--muted)">No watch history yet.</div>`}
   `;
   bindCardClicks(host, map);
-}
-
-export function showGridPopup(title, items) {
-  const modal = document.getElementById('genericModal');
-  const body = document.getElementById('genericBody');
-  const map = new Map(items.map((i) => [String(i.id), i]));
-  body.innerHTML = `
-    <h2 style="margin:0 0 14px">${esc(title)}</h2>
-    <div class="media-grid">${items.map(mediaCardHtml).join('')}</div>
-  `;
-  bindCardClicks(body, map);
-  modal.classList.remove('hidden');
-}
-
-export async function quickPlayItem(item) {
-  toast('⚡ Resolving high-speed streams...');
-  const isSeries = item.media_type === 'tv' || (!item.title && !!item.name);
-  try {
-    const res = await resolveMediaStreams({
-      tmdbId: item.id,
-      isSeries,
-      season: 1,
-      episode: 1,
-      hotMediaId: item.hotMediaId || null,
-    });
-    if (!res.direct.length) {
-      return openMediaDetail(item);
-    }
-    await openVodPlayer({
-      title: item.title || item.name || 'CinemaX Stream',
-      meta: isSeries ? 'Season 1 • Episode 1' : 'Feature Film',
-      streams: res.direct,
-      item,
-    });
-  } catch (err) {
-    toast(err.message);
-    openMediaDetail(item);
-  }
-}
-
-export async function openMediaDetail(item) {
-  const modal = document.getElementById('detailModal');
-  const body = document.getElementById('detailBody');
-  modal.classList.remove('hidden');
-
-  if (item.hotMediaId || String(item.id).startsWith('hot_')) {
-    return openHotDetail(item);
-  }
-
-  const isSeries = item.media_type === 'tv' || (!item.title && !!item.name);
-  const title = item.title || item.name || 'Media Detail';
-  body.innerHTML = `<div style="padding:30px;text-align:center;color:var(--muted)">⏳ Loading details &amp; cast for ${esc(title)}...</div>`;
-
-  try {
-    const [det, credits, recs] = await Promise.all([
-      tmdbGet(`${isSeries ? 'tv' : 'movie'}/${item.id}`),
-      tmdbGet(`${isSeries ? 'tv' : 'movie'}/${item.id}/credits`).catch(() => ({ cast: [] })),
-      tmdbGet(`${isSeries ? 'tv' : 'movie'}/${item.id}/recommendations`, { page: 1 }).catch(() => ({ results: [] })),
-    ]);
-    const merged = { ...item, ...det, media_type: isSeries ? 'tv' : 'movie' };
-    const genres = (det.genres || []).map((g) => g.name).join(' • ');
-    const cast = (credits.cast || []).slice(0, 10);
-    const seasons = (det.seasons || []).filter((s) => s.season_number > 0);
-    const recList = recs.results || [];
-    const saved = isInWatchlist(merged.id);
-
-    body.innerHTML = `
-      <div style="display:flex;gap:20px;flex-wrap:wrap">
-        <img src="${esc(imgUrl(det.poster_path || item.poster_path))}" style="width:185px;height:270px;object-fit:cover;border-radius:12px;border:1px solid var(--border)" />
-        <div style="flex:1;min-width:260px">
-          <span class="hero-tag">${isSeries ? 'TV SERIES' : 'MOVIE'} • ★ ${Number(det.vote_average || 0).toFixed(1)}</span>
-          <h2 style="margin:6px 0">${esc(det.title || det.name || title)}</h2>
-          <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px">${esc(genres)} ${det.runtime ? `• ${det.runtime}m` : ''}</div>
-          <p style="font-size:13.5px;line-height:1.5;color:#CBD5E1">${esc(det.overview || '')}</p>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
-            <button class="primary-btn" id="detPlayBtn">▶ Play Now</button>
-            <button class="secondary-btn" id="detWlBtn">${saved ? '✓ In Watchlist' : '+ Watchlist'}</button>
-          </div>
-        </div>
-      </div>
-
-      ${isSeries && seasons.length ? `
-        <div style="margin-top:20px">
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-            <h4 style="margin:0">📺 Episodes</h4>
-            <select id="detSeasonSelect" class="select-sm">${seasons.map((s) => `<option value="${s.season_number}">Season ${s.season_number}</option>`).join('')}</select>
-          </div>
-          <div id="detEpisodesHost" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px"></div>
-        </div>
-      ` : ''}
-
-      ${cast.length ? `
-        <div style="margin-top:20px">
-          <h4 style="margin:0 0 8px">🎭 Top Cast</h4>
-          <div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:6px">
-            ${cast.map((c) => `
-              <div style="width:92px;flex-shrink:0;text-align:center;font-size:11.5px">
-                <img src="${esc(imgUrl(c.profile_path))}" style="width:74px;height:74px;object-fit:cover;border-radius:50%;border:1px solid var(--border);background:#1E293B" onerror="this.style.opacity=0.2" />
-                <div style="font-weight:700;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</div>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-      ` : ''}
-
-      <div style="margin-top:20px" id="detCommentsSection"></div>
-
-      ${recList.length ? `
-        <div style="margin-top:20px">
-          <h4 style="margin:0 0 10px">✨ Recommended</h4>
-          <div class="media-row" id="detRecRow">${recList.slice(0, 12).map(mediaCardHtml).join('')}</div>
-        </div>
-      ` : ''}
-    `;
-
-    body.querySelector('#detPlayBtn').onclick = () => playSpecificEpisode(merged, 1, 1);
-    const wlBtn = body.querySelector('#detWlBtn');
-    wlBtn.onclick = async () => {
-      await toggleWatchlist(merged);
-      wlBtn.textContent = isInWatchlist(merged.id) ? '✓ In Watchlist' : '+ Watchlist';
-    };
-
-    if (isSeries && seasons.length) {
-      const sSel = body.querySelector('#detSeasonSelect');
-      const loadSeason = async (sNum) => {
-        const epHost = body.querySelector('#detEpisodesHost');
-        epHost.innerHTML = `<span style="color:var(--muted)">Loading episodes...</span>`;
-        try {
-          const sd = await tmdbGet(`tv/${merged.id}/season/${sNum}`);
-          const eps = sd.episodes || [];
-          epHost.innerHTML = eps.map((ep) => `
-            <button class="pill-btn sm" style="justify-content:flex-start;border-radius:10px;padding:8px 10px" data-ep="${ep.episode_number}">
-              ▶ E${ep.episode_number}: ${esc((ep.name || '').slice(0, 22))}
-            </button>
-          `).join('');
-          epHost.querySelectorAll('button').forEach((b) => {
-            b.onclick = () => playSpecificEpisode(merged, sNum, Number(b.dataset.ep), eps);
-          });
-        } catch {
-          epHost.innerHTML = `<span style="color:var(--muted)">Could not load episode list</span>`;
-        }
-      };
-      sSel.onchange = () => loadSeason(Number(sSel.value));
-      loadSeason(Number(sSel.value));
-    }
-
-    if (recList.length) {
-      bindCardClicks(body.querySelector('#detRecRow'), new Map(recList.map((r) => [String(r.id), { ...r, media_type: isSeries ? 'tv' : 'movie' }])));
-    }
-    loadCommentsBlock(body.querySelector('#detCommentsSection'), merged.id);
-  } catch (err) {
-    body.innerHTML = `<div class="panel-box">Failed loading detail: ${esc(err.message)}</div>`;
-  }
-}
-
-async function playSpecificEpisode(item, season, episode, episodes = []) {
-  toast(`⚡ Loading streams for S${season} E${episode}...`);
-  const isSeries = item.media_type === 'tv' || !!item.hotMediaId || (!item.title && !!item.name);
-  try {
-    const res = await resolveMediaStreams({
-      tmdbId: item.id,
-      isSeries,
-      season,
-      episode,
-      hotMediaId: item.hotMediaId || null,
-    });
-    if (!res.direct.length && res.externalWatchUrl && window.cinemaxNative?.openExternal) {
-      window.cinemaxNative.openExternal(res.externalWatchUrl);
-      return;
-    }
-    await openVodPlayer({
-      title: `${item.title || item.name}`,
-      meta: isSeries ? `Season ${season} • Episode ${episode}` : 'Feature Film',
-      streams: res.direct,
-      item,
-      episodes,
-      currentEpIndex: Math.max(0, episode - 1),
-      onSelectEpisode: (idx) => playSpecificEpisode(item, season, (episodes[idx]?.episode_number || idx + 1), episodes),
-    });
-  } catch (err) {
-    toast(err.message);
-  }
-}
-
-async function openHotDetail(item) {
-  const modal = document.getElementById('detailModal');
-  const body = document.getElementById('detailBody');
-  modal.classList.remove('hidden');
-  body.innerHTML = `<div style="padding:30px;text-align:center;color:var(--muted)">⏳ Loading Hot Series...</div>`;
-  try {
-    const r = await seriesGet(`media/${encodeURIComponent(item.hotMediaId || item.id)}`);
-    const m = r.media || item;
-    const hotItem = { ...m, hotMediaId: m.id, media_type: 'tv' };
-    const totalEps = Math.max(1, Number(m.totalEpisodes || m.episodesCount || 1));
-    const eps = Array.from({ length: Math.min(totalEps, 60) }, (_, i) => ({ episode_number: i + 1, name: `Episode ${i + 1}` }));
-
-    body.innerHTML = `
-      <div style="display:flex;gap:20px;flex-wrap:wrap">
-        <img src="${esc(imgUrl(m.poster || m.poster_path))}" style="width:185px;height:270px;object-fit:cover;border-radius:12px" />
-        <div style="flex:1;min-width:250px">
-          <span class="hero-tag">🔥 ${esc(m.studioName || 'HOT SERIES')}</span>
-          <h2 style="margin:6px 0">${esc(m.title || 'Series')}</h2>
-          <p style="font-size:13.5px;color:#CBD5E1">${esc(m.overview || 'Uncensored streaming series.')}</p>
-          <button class="primary-btn" id="hotPlay1">▶ Play Episode 1</button>
-        </div>
-      </div>
-      <div style="margin-top:18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px" id="hotEpsGrid">
-        ${eps.map((e) => `<button class="pill-btn sm" data-ep="${e.episode_number}">▶ EP ${e.episode_number}</button>`).join('')}
-      </div>
-    `;
-    body.querySelector('#hotPlay1').onclick = () => playSpecificEpisode(hotItem, 1, 1, eps);
-    body.querySelectorAll('[data-ep]').forEach((b) => {
-      b.onclick = () => playSpecificEpisode(hotItem, 1, Number(b.dataset.ep), eps);
-    });
-  } catch (err) {
-    body.innerHTML = `<div class="panel-box">Error: ${esc(err.message)}</div>`;
-  }
-}
-
-async function loadCommentsBlock(host, mediaId) {
-  if (!host) return;
-  try {
-    const r = await userApi('comments/list', 'GET', null, { mediaId: String(mediaId) });
-    const comments = r.comments || [];
-    host.innerHTML = `
-      <h4 style="margin:0 0 8px">💬 Community Reviews (${comments.length})</h4>
-      <div style="display:flex;gap:8px;margin-bottom:10px">
-        <input id="cmtInput" class="field-input" placeholder="${state.token ? 'Write a review or comment...' : 'Login to post a comment...'}" ${state.token ? '' : 'disabled'} />
-        <button id="cmtSubmitBtn" class="pill-btn crimson" ${state.token ? '' : 'disabled'}>Post</button>
-      </div>
-      <div>${comments.slice(0, 8).map((c) => `
-        <div class="epg-card">
-          <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--gold)">
-            <b>${esc(c.userName || 'Viewer')}</b>
-            <span style="color:var(--muted)">★ ${Number(c.rating || 5)}</span>
-          </div>
-          <div style="font-size:13px;margin-top:3px">${esc(c.text || c.comment || '')}</div>
-        </div>
-      `).join('') || '<div style="font-size:12px;color:var(--muted)">No comments yet</div>'}</div>
-    `;
-    host.querySelector('#cmtSubmitBtn')?.addEventListener('click', async () => {
-      const txt = host.querySelector('#cmtInput').value.trim();
-      if (!txt) return;
-      try {
-        await userApi('comments/add', 'POST', { mediaId: String(mediaId), text: txt, rating: 5 });
-        toast('Review posted!');
-        loadCommentsBlock(host, mediaId);
-      } catch (e) { toast(e.message); }
-    });
-  } catch { /* Ignore */ }
 }
