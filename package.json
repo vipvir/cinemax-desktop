@@ -1,0 +1,68 @@
+{
+  "name": "cinemax-desktop",
+  "version": "1.5.0",
+  "description": "CinemaX PC Desktop App — Movies, Series, Hot Series, Reels Drama & Live TV",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "verify": "node -e \"const {execFileSync}=require('child_process');const fs=require('fs');for(const p of ['electron/main.cjs','electron/preload.cjs'])execFileSync('node',['--check',p],{stdio:'inherit'});for(const p of ['src/js/api.js','src/js/player.js','src/js/home.js','src/js/livetv.js','src/js/seriesReels.js','src/js/accountAdmin.js','src/js/app.js'])execFileSync('node',['--input-type=module','--check'],{input:fs.readFileSync(p),stdio:['pipe','inherit','inherit']});console.log('Syntax OK')\"",
+    "dist:win": "electron-builder --win nsis portable --x64",
+    "dist:dir": "electron-builder --win --dir --x64"
+  },
+  "keywords": [
+    "cinemax",
+    "streaming",
+    "live-tv",
+    "electron"
+  ],
+  "author": "MoviesBuzz / CinemaX",
+  "license": "ISC",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.buzz.movies.desktop",
+    "productName": "CinemaX",
+    "copyright": "Copyright © 2026 CinemaX",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "artifactName": "CinemaX-${target}-${version}.${ext}",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "CinemaX-Setup-${version}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CinemaX"
+    },
+    "portable": {
+      "artifactName": "CinemaX-Portable-${version}.exe"
+    }
+  }
+}
