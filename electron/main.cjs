@@ -13,6 +13,34 @@ const { DownloadManager } = require('./services/downloader.cjs');
 const { checkForUpdate, downloadUpdateAsset } = require('./services/updater.cjs');
 const { detectExternalPlayers, launchExternalPlayer } = require('./services/externalPlayers.cjs');
 const { DiscordRpcClient } = require('./services/discordRpc.cjs');
+const { DecoderSettingsStore, DecoderStreamBridge, setDecoderUserDataDir } = require('./services/decoderBridge.cjs');
+
+let decoderStore = null;
+let decoderBridge = null;
+try {
+  setDecoderUserDataDir(app.getPath('userData'));
+  decoderStore = new DecoderSettingsStore(app.getPath('userData'));
+  const bootMode = decoderStore.getMode();
+  if (bootMode === 'sw') {
+    app.commandLine.appendSwitch('disable-accelerated-video-decode');
+  } else {
+    app.commandLine.appendSwitch('ignore-gpu-blocklist');
+    app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport,CanvasOopRasterization');
+  }
+} catch { /* Ignore */ }
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
 
 const AD_BLOCK_HOSTS = [
   'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
@@ -193,6 +221,8 @@ app.whenReady().then(() => {
   createTray();
 
   discordRpc = new DiscordRpcClient();
+  if (!decoderStore) decoderStore = new DecoderSettingsStore(app.getPath('userData'));
+  decoderBridge = new DecoderStreamBridge();
   downloadManager = new DownloadManager({
     userDataDir: app.getPath('userData'),
     downloadsDir: app.getPath('downloads'),
@@ -233,29 +263,16 @@ app.whenReady().then(() => {
     mainWindow.setFullScreen(target);
     return mainWindow.isFullScreen();
   });
-  ipcMain.handle('win:set-mini-mode', (_e, flag) => {
-    if (!mainWindow) return false;
-    const enable = !!flag;
-    if (enable) {
-      if (mainWindow.isFullScreen()) mainWindow.setFullScreen(false);
-      if (mainWindow.isMaximized()) mainWindow.unmaximize();
-      if (!savedNormalBounds) savedNormalBounds = mainWindow.getBounds();
-      mainWindow.setMinimumSize(320, 190);
-      mainWindow.setSize(480, 285);
-      mainWindow.setAlwaysOnTop(true, 'floating');
-      return true;
-    } else {
-      mainWindow.setAlwaysOnTop(false);
-      mainWindow.setMinimumSize(1080, 680);
-      if (savedNormalBounds) {
-        mainWindow.setBounds(savedNormalBounds);
-        savedNormalBounds = null;
-      } else {
-        mainWindow.setSize(1380, 860);
-      }
-      return false;
-    }
+  ipcMain.handle('win:set-mini-mode', () => false);
+
+  ipcMain.handle('decoder:get-info', () => decoderBridge.getInfo(decoderStore.getMode()));
+  ipcMain.handle('decoder:set-mode', (_e, mode) => {
+    const saved = decoderStore.setMode(mode);
+    return decoderBridge.getInfo(saved);
   });
+  ipcMain.handle('decoder:proxy-url', (_e, opts) => decoderBridge.createProxyUrl(opts || {}));
+  ipcMain.handle('decoder:stop', () => { decoderBridge.stopAll(); return true; });
+  ipcMain.handle('decoder:install-ffmpeg', () => decoderBridge.installFfmpegCodec(app.getPath('userData')));
 
   ipcMain.handle('app:open-external', async (_e, url) => {
     if (!isSafeHttpUrl(url)) return false;
@@ -377,6 +394,7 @@ app.on('before-quit', () => {
   isQuitting = true;
   globalShortcut.unregisterAll();
   discordRpc?.clear();
+  decoderBridge?.stopAll();
 });
 
 app.on('window-all-closed', () => {

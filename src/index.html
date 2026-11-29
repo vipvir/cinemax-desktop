@@ -10,20 +10,20 @@
   <!-- Dynamic Ambilight Aura Backdrop -->
   <div id="bgAmbilight" class="bg-ambilight"></div>
 
-  <!-- Custom Dark Frameless Titlebar -->
+  <!-- Custom Dark Frameless Specular Glass Titlebar -->
   <header class="titlebar">
     <div class="titlebar-left">
       <button id="sidebarToggleBtn" class="win-btn" title="Collapse / Expand Sidebar">☰</button>
       <div class="titlebar-brand" id="btnBrandHome">
         <img src="../assets/icon.svg" alt="CinemaX" class="brand-icon" />
         <span class="brand-text">CinemaX</span>
-        <span class="pro-badge">PC PRO v2</span>
+        <span class="pro-badge">ULTRA GLASS</span>
       </div>
     </div>
 
     <div class="titlebar-search" id="globalSearchWrap">
       <span class="search-glyph">🔍</span>
-      <input id="globalSearchInput" type="text" placeholder="Search Movies, TV, Live TV, Commands (Ctrl+K)..." autocomplete="off" />
+      <input id="globalSearchInput" type="text" placeholder="Search Movies, Actors, OTT, Live TV, Commands (Ctrl+K)..." autocomplete="off" />
       <button id="globalSearchClear" class="icon-mini hidden" title="Clear">✕</button>
       <span class="kbd-hint">Ctrl+K</span>
     </div>
@@ -44,10 +44,12 @@
   </header>
 
   <div class="app-shell">
-    <!-- Collapsible Frosted Glass Sidebar Navigation -->
+    <!-- Collapsible iOS / VisionOS Frosted Glass Sidebar -->
     <aside class="sidebar" id="appSidebar">
       <nav class="nav-list" id="sidebarNav">
         <button class="nav-btn active" data-tab="home"><span class="nav-ico">🏠</span><span class="nav-lbl">Home</span></button>
+        <button class="nav-btn" data-tab="studios"><span class="nav-ico">🏢</span><span class="nav-lbl">Studios &amp; OTT</span></button>
+        <button class="nav-btn" data-tab="actors"><span class="nav-ico">🎭</span><span class="nav-lbl">Actors &amp; Stars</span></button>
         <button class="nav-btn" data-tab="livetv"><span class="nav-ico">📡</span><span class="nav-lbl">Live TV</span></button>
         <button class="nav-btn" data-tab="reels"><span class="nav-ico">🎬</span><span class="nav-lbl">Reels Drama</span></button>
         <button class="nav-btn" data-tab="hot"><span class="nav-ico">🔥</span><span class="nav-lbl">Hot Series</span></button>
@@ -68,7 +70,7 @@
     <!-- Main Scrollable Viewport -->
     <main class="main-viewport" id="mainViewport">
       <div id="tabContent" class="tab-content"></div>
-      <!-- Full-Canvas Cinemascope Detail View -->
+      <!-- Full-Canvas Cinemascope Detail View (Media & Actors) -->
       <section id="detailPage" class="detail-page hidden"></section>
     </main>
   </div>
@@ -78,17 +80,17 @@
     <div class="cmd-card">
       <div class="cmd-input-row">
         <span>⚡</span>
-        <input id="cmdInput" type="text" placeholder="Type a movie, live channel, or '>command'..." autocomplete="off" />
+        <input id="cmdInput" type="text" placeholder="Search Movies, Actors, Live TV, or '>command'..." autocomplete="off" />
         <button class="pill-btn sm" id="cmdCloseBtn">ESC</button>
       </div>
       <div id="cmdResults" class="cmd-results"></div>
     </div>
   </div>
 
-  <!-- Unified Pro Video / Live TV / Reels Theater Overlay -->
+  <!-- Unified Pro Video / Live TV / Reels Theater & In-App Corner Mini-Player -->
   <div id="playerModal" class="modal-backdrop player-backdrop hidden">
-    <div class="player-shell">
-      <div class="player-topbar">
+    <div class="player-shell" id="playerShell">
+      <div class="player-topbar" id="playerTopbar">
         <div class="player-title-wrap">
           <span id="playerLiveDot" class="live-pill hidden">🔴 LIVE</span>
           <h3 id="playerTitle">CinemaX Player</h3>
@@ -96,10 +98,12 @@
         </div>
         <div class="player-controls-top">
           <span id="playerExtractBadge" class="extract-pill hidden">⚡ Extracting...</span>
-          <button id="playerBackupEmbedsBtn" class="pill-btn sm hidden" title="Show Backup Web Embeds">🌐 Web Embeds</button>
+          <button id="playerBackupEmbedsBtn" class="pill-btn sm hidden" title="Show Backup Web Embeds">🌐 Embeds</button>
+          <button id="playerEpisodesDrawerBtn" class="pill-btn sm blue hidden" title="Seasons & Episodes Sidebar">📺 Episodes</button>
           <button id="playerVlcBtn" class="pill-btn sm hidden" title="Open stream in VLC / MPV / PotPlayer">▶ VLC / MPV</button>
           <button id="playerPartyBtn" class="pill-btn sm" title="Synced Watch Party">🍿 Party</button>
-          <button id="playerMiniBtn" class="pill-btn sm" title="Always-on-Top Mini Window (M)">🗗 Mini</button>
+          <button id="playerOsPipBtn" class="pill-btn sm" title="OS Always-on-Top PiP Window">📌 OS PiP</button>
+          <button id="playerMiniBtn" class="pill-btn sm gold" title="Dock to Corner Mini-Player (Browse app while watching!)">🗗 Mini</button>
           <button id="playerStatsBtn" class="pill-btn sm" title="Stats for Nerds (I)">📊</button>
           <button id="playerCloseBtn" class="pill-btn sm danger">✕ Close</button>
         </div>
@@ -113,10 +117,36 @@
             <div id="subtitleOverlay" class="subtitle-overlay hidden"></div>
             <div id="statsHud" class="stats-hud hidden"></div>
             <div id="subDrawer" class="sub-drawer hidden"></div>
+            <div id="decoderPopover" class="sub-drawer hidden"></div>
             <div id="playerOverlayStatus" class="player-status hidden">⏳ Loading stream...</div>
-            <button id="miniRestoreBtn" class="mini-restore-btn hidden" title="Restore Full Window">⤢ Expand</button>
 
-            <!-- Custom Glass Player HUD (Replaces browser native bar) -->
+            <!-- Auto Next Episode Glass Countdown Card -->
+            <div id="upNextOverlay" class="up-next-card hidden">
+              <div style="font-size:11px;color:var(--cyan);font-weight:800;letter-spacing:0.6px">UP NEXT</div>
+              <div id="upNextMeta" style="font-weight:700;font-size:14px;margin:4px 0 6px"></div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <button class="primary-btn" style="padding:7px 14px;font-size:12px" id="upNextPlayNowBtn">▶ Play Now (<span id="upNextCountdown">5</span>s)</button>
+                <button class="pill-btn sm" id="upNextCancelBtn">Cancel</button>
+              </div>
+            </div>
+
+            <!-- In-App Corner Mini-Player Floating Controls (Visible only in Mini PiP) -->
+            <div id="miniFloatingControls" class="mini-pip-overlay hidden">
+              <div class="mini-pip-drag" id="miniDragBar">
+                <span id="miniTitle" class="mini-pip-title">CinemaX</span>
+                <div style="display:flex;gap:5px">
+                  <button class="mini-ctl-btn" id="miniExpandBtn" title="Expand to Full Theater">⤢</button>
+                  <button class="mini-ctl-btn danger" id="miniCloseBtn" title="Close Player">✕</button>
+                </div>
+              </div>
+              <div class="mini-pip-bottom">
+                <button class="mini-ctl-btn" id="miniPlayBtn" title="Play / Pause">⏸</button>
+                <button class="mini-ctl-btn" id="miniMuteBtn" title="Mute / Unmute">🔊</button>
+                <button class="mini-ctl-btn" id="miniOsPipBtn" title="Pop Out OS Desktop PiP">📌 PiP</button>
+              </div>
+            </div>
+
+            <!-- Custom VisionOS / iOS Glass Player HUD -->
             <div id="playerHud" class="player-hud">
               <div class="hud-progress-wrap" id="hudProgressWrap">
                 <div class="hud-progress-track">
@@ -139,6 +169,8 @@
                   <button class="hud-btn" id="hudMuteBtn" title="Mute (M)">🔊</button>
                   <input type="range" id="hudVolSlider" class="hud-vol" min="0" max="1" step="0.02" value="1" />
                   <button class="pill-btn sm" id="hudBoostBtn" title="Software Audio Boost">100%</button>
+                  <button class="pill-btn sm blue" id="hudDecoderBtn" title="Decoder Engine: HW / SW / SW+HW + Audio Fix">⚙ SW+HW</button>
+                  <button class="pill-btn sm green hidden" id="hudAutoNextBtn" title="Auto Play Next Episode">AutoNext: ON</button>
                   <select id="hudAudioSelect" class="select-sm hidden" title="Audio Track"></select>
                   <select id="hudQualitySelect" class="select-sm hidden" title="Video Quality"></select>
                   <button class="pill-btn sm" id="hudSubBtn" title="Subtitles & Auto-Translate">CC</button>

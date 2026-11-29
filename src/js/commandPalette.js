@@ -1,5 +1,6 @@
 import { countryToFlag, esc, imgUrl, state, tmdbGet } from './api.js';
 import { openMediaDetail } from './home.js';
+import { openActorDetailPage } from './hubs.js';
 import { openLiveChannelWatch } from './player.js';
 
 let searchDebounce = null;
@@ -15,6 +16,8 @@ export function openCommandPalette({ onCommand } = {}) {
   inp.focus();
 
   const commands = [
+    { key: 'studios', label: '🏢 Open OTT Platforms & Film Studios Hub', hint: 'Tab' },
+    { key: 'actors', label: '🎭 Open Stars & Actors Directory', hint: 'Tab' },
     { key: 'livetv', label: '📡 Open Live TV & Channel Scanner', hint: 'Tab' },
     { key: 'multiview', label: '⊞ Launch Live TV 2×2 Quad Multi-View', hint: 'Live TV' },
     { key: 'downloads', label: '⬇️ Open Offline Downloads Manager', hint: 'Tab' },
@@ -76,21 +79,21 @@ export function openCommandPalette({ onCommand } = {}) {
     try {
       const tr = await tmdbGet('search/multi', { query: q, page: 1, include_adult: false });
       if (inp.value.trim() !== q) return;
-      const items = (tr.results || []).filter((x) => x.media_type === 'movie' || x.media_type === 'tv').slice(0, 12);
+      const items = (tr.results || []).filter((x) => x.media_type === 'movie' || x.media_type === 'tv' || x.media_type === 'person').slice(0, 14);
       const stEl = resHost.querySelector('#cmdTmdbStatus');
       if (!stEl) return;
       if (!items.length) {
-        stEl.textContent = 'No TMDB Movies or TV Series matched.';
+        stEl.textContent = 'No TMDB Movies, Series, or Actors matched.';
         return;
       }
       stEl.outerHTML = `
-        <div style="font-size:11px;color:var(--cyan);padding:6px 10px">🎬 MOVIES &amp; TV SERIES</div>
+        <div style="font-size:11px;color:var(--cyan);padding:6px 10px">🎬 MOVIES, SERIES &amp; ACTORS</div>
         ${items.map((it, idx) => `
           <div class="cmd-row" data-cmdtmdb="${idx}">
-            <img class="cmd-thumb" src="${esc(imgUrl(it.poster_path || it.backdrop_path))}" onerror="this.style.opacity=0.2" />
+            <img class="cmd-thumb" style="${it.media_type === 'person' ? 'border-radius:50%;height:42px;width:42px' : ''}" src="${esc(imgUrl(it.poster_path || it.backdrop_path || it.profile_path))}" onerror="this.style.opacity=0.2" />
             <div style="flex:1;min-width:0">
               <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.title || it.name)}</div>
-              <div style="font-size:11px;color:var(--muted)">${it.media_type === 'tv' ? 'TV Series' : 'Movie'} • ${esc(String(it.release_date || it.first_air_date || '').slice(0, 4))} • ★ ${Number(it.vote_average || 0).toFixed(1)}</div>
+              <div style="font-size:11px;color:var(--muted)">${it.media_type === 'person' ? '🎭 Actor / Celebrity' : it.media_type === 'tv' ? 'TV Series' : 'Movie'} ${it.media_type !== 'person' ? `• ${esc(String(it.release_date || it.first_air_date || '').slice(0, 4))} • ★ ${Number(it.vote_average || 0).toFixed(1)}` : ''}</div>
             </div>
           </div>
         `).join('')}
@@ -99,7 +102,9 @@ export function openCommandPalette({ onCommand } = {}) {
         r.onclick = () => {
           modal.classList.add('hidden');
           const it = items[Number(r.dataset.cmdtmdb)];
-          if (it) openMediaDetail(it);
+          if (!it) return;
+          if (it.media_type === 'person') openActorDetailPage(it.id, it.name);
+          else openMediaDetail(it);
         };
       });
     } catch { /* Ignore */ }

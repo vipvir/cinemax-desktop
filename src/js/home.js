@@ -3,7 +3,11 @@ import {
   setAmbientAccent, state, tmdbGet, toast, toggleWatchlist, userApi,
 } from './api.js';
 import { openVodPlayer, updateVodStreamsLive } from './player.js';
-import { openSyncAndPartyModal, partyState, startWatchPartySync } from './partyQr.js';
+import { openSyncAndPartyModal, startWatchPartySync } from './partyQr.js';
+import {
+  FILM_STUDIOS, OTT_PLATFORMS, actorCardHtml,
+  bindBrandAndActorClicks, brandTileHtml, openActorDetailPage,
+} from './hubs.js';
 
 let cachedSections = null;
 let heroTimer = null;
@@ -134,7 +138,7 @@ export async function renderHomeTab(host) {
 
   if (!cachedSections) {
     try {
-      const [trend, nowPlay, popMov, topMov, popTv, kDrama, bolly, anime, asianHot] = await Promise.all([
+      const [trend, nowPlay, popMov, topMov, popTv, kDrama, bolly, anime, asianHot, popActors] = await Promise.all([
         tmdbGet('trending/all/day', { page: 1 }),
         tmdbGet('movie/now_playing', { page: 1 }),
         tmdbGet('movie/popular', { page: 1 }),
@@ -144,6 +148,7 @@ export async function renderHomeTab(host) {
         tmdbGet('discover/movie', { with_original_language: 'hi', sort_by: 'popularity.desc', page: 1 }),
         tmdbGet('discover/tv', { with_genres: '16', with_original_language: 'ja', sort_by: 'popularity.desc', page: 1 }),
         seriesGet('sections').catch(() => ({ featured: [] })),
+        tmdbGet('person/popular', { page: 1 }).catch(() => ({ results: [] })),
       ]);
       const hotNorm = (asianHot.featured || []).map((x) => ({
         ...x, hotMediaId: x.id, id: x.id, poster_path: x.poster, backdrop_path: x.backdrop, media_type: 'tv',
@@ -158,6 +163,7 @@ export async function renderHomeTab(host) {
         bollywood: bolly.results || [],
         anime: (anime.results || []).map((x) => ({ ...x, media_type: 'tv' })),
         asianHot: hotNorm,
+        actors: (popActors.results || []).filter((p) => p.profile_path).slice(0, 20),
       };
       state.cachedHomeSections = cachedSections;
     } catch (err) {
@@ -204,15 +210,29 @@ export async function renderHomeTab(host) {
       : cachedSections.trending.slice(0, 8);
     renderHeroBanner(host.querySelector('#homeHero'), heroPool, (it) => quickPlayItem(it), (it) => openMediaDetail(it));
 
+    const ottAndStudioHtml = activeChip === 'all' ? `
+      <div class="section-header"><h2>📡 OTT Platforms</h2></div>
+      <div class="brand-tiles-row">${OTT_PLATFORMS.map((b) => brandTileHtml(b, true)).join('')}</div>
+      <div class="section-header"><h2>🏢 Film Studios &amp; Universes</h2></div>
+      <div class="brand-tiles-row">${FILM_STUDIOS.map((b) => brandTileHtml(b, true)).join('')}</div>
+    ` : '';
+
+    const actorsHtml = (activeChip === 'all' && cachedSections.actors?.length) ? `
+      <div class="section-header"><h2>🎭 Popular Stars &amp; Actors</h2></div>
+      <div class="media-row">${cachedSections.actors.map(actorCardHtml).join('')}</div>
+    ` : '';
+
     secHost.innerHTML = shelves.map((s, idx) => `
       <div class="section-header">
         <h2>${esc(s.title)}</h2>
         <button class="pill-btn sm" data-see="${idx}">See All (${s.items.length})</button>
       </div>
       <div class="media-row">${s.items.map(mediaCardHtml).join('')}</div>
-    `).join('');
+      ${idx === 0 ? ottAndStudioHtml : ''}
+    `).join('') + actorsHtml;
 
     bindCardClicks(secHost, itemsMap);
+    bindBrandAndActorClicks(secHost);
     secHost.querySelectorAll('[data-see]').forEach((btn) => {
       btn.onclick = () => showGridPopup(shelves[Number(btn.dataset.see)].title, shelves[Number(btn.dataset.see)].items);
     });
@@ -234,8 +254,7 @@ export function showGridPopup(title, items) {
 }
 
 export async function quickPlayItem(item) {
-  const isSeries = item.media_type === 'tv' || (!item.title && !!item.name);
-  return playSpecificEpisode(item, item.targetSeason || 1, item.targetEpisode || 1, []);
+  return playSpecificEpisode(item, item.targetSeason || 1, item.targetEpisode || 1, [], item.seasons || []);
 }
 
 function openTrailerModal(title, ytKey) {
@@ -248,28 +267,6 @@ function openTrailerModal(title, ytKey) {
     </div>
   `;
   modal.classList.remove('hidden');
-}
-
-async function openActorFilmography(personId, actorName) {
-  const modal = document.getElementById('genericModal');
-  const body = document.getElementById('genericBody');
-  modal.classList.remove('hidden');
-  body.innerHTML = `<div style="padding:20px;color:var(--muted)">⏳ Loading credits for ${esc(actorName)}...</div>`;
-  try {
-    const cr = await tmdbGet(`person/${personId}/combined_credits`);
-    const list = (cr.cast || [])
-      .filter((x) => (x.media_type === 'movie' || x.media_type === 'tv') && (x.poster_path || x.backdrop_path))
-      .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
-      .slice(0, 36);
-    const map = new Map(list.map((i) => [String(i.id), i]));
-    body.innerHTML = `
-      <h2 style="margin:0 0 14px">🎭 ${esc(actorName)} — Filmography (${list.length})</h2>
-      <div class="media-grid">${list.map(mediaCardHtml).join('')}</div>
-    `;
-    bindCardClicks(body, map);
-  } catch (err) {
-    body.innerHTML = `<div class="panel-box">${esc(err.message)}</div>`;
-  }
 }
 
 export async function openMediaDetail(item) {
@@ -373,7 +370,7 @@ export async function openMediaDetail(item) {
     `;
 
     dp.querySelector('#detailBackBtn').onclick = closeDetailPage;
-    dp.querySelector('#detPlayBtn').onclick = () => playSpecificEpisode(merged, item.targetSeason || 1, item.targetEpisode || 1);
+    dp.querySelector('#detPlayBtn').onclick = () => playSpecificEpisode(merged, item.targetSeason || 1, item.targetEpisode || 1, [], seasons);
     dp.querySelector('#detTrailerBtn')?.addEventListener('click', () => openTrailerModal(merged.title || merged.name, trailer.key));
 
     const wlBtn = dp.querySelector('#detWlBtn');
@@ -388,7 +385,7 @@ export async function openMediaDetail(item) {
         season: Number(dp.querySelector('#detSeasonSelect')?.value || 1),
         episode: 1,
         onJoinedRoom: (room, isHost) => {
-          playSpecificEpisode(merged, room.seasonNumber || 1, room.episodeNumber || 1);
+          playSpecificEpisode(merged, room.seasonNumber || 1, room.episodeNumber || 1, [], seasons);
           startWatchPartySync({
             roomCode: room.roomCode,
             isHost,
@@ -410,7 +407,7 @@ export async function openMediaDetail(item) {
     };
 
     dp.querySelectorAll('[data-actor]').forEach((el) => {
-      el.onclick = () => openActorFilmography(el.dataset.actor, el.dataset.aname);
+      el.onclick = () => openActorDetailPage(el.dataset.actor, el.dataset.aname);
     });
 
     if (isSeries && seasons.length) {
@@ -432,7 +429,7 @@ export async function openMediaDetail(item) {
             </div>
           `).join('');
           epHost.querySelectorAll('[data-ep]').forEach((b) => {
-            b.onclick = () => playSpecificEpisode(merged, sNum, Number(b.dataset.ep), eps);
+            b.onclick = () => playSpecificEpisode(merged, sNum, Number(b.dataset.ep), eps, seasons);
           });
         } catch {
           epHost.innerHTML = `<span style="color:var(--muted)">Could not load episode list</span>`;
@@ -455,11 +452,24 @@ export async function openMediaDetail(item) {
   }
 }
 
-export async function playSpecificEpisode(item, season = 1, episode = 1, episodes = []) {
+export async function playSpecificEpisode(item, season = 1, episode = 1, episodes = [], seasons = []) {
   const isSeries = item.media_type === 'tv' || !!item.hotMediaId || (!item.title && !!item.name);
   const title = item.title || item.name || 'CinemaX Stream';
   const year = String(item.release_date || item.first_air_date || '').slice(0, 4);
   const searchTitle = year && !title.includes(year) ? `${title} (${year})` : title;
+
+  let curSeasons = seasons || item.seasons || [];
+  let curEpisodes = episodes || [];
+  if (isSeries && !item.hotMediaId && (!curSeasons.length || !curEpisodes.length)) {
+    try {
+      const [tvDet, sDet] = await Promise.all([
+        curSeasons.length ? Promise.resolve({ seasons: curSeasons }) : tmdbGet(`tv/${item.id}`),
+        curEpisodes.length ? Promise.resolve({ episodes: curEpisodes }) : tmdbGet(`tv/${item.id}/season/${season}`),
+      ]);
+      curSeasons = (tvDet?.seasons || []).filter((s) => s.season_number > 0);
+      curEpisodes = sDet?.episodes || [];
+    } catch { /* Non-fatal */ }
+  }
 
   await openVodPlayer({
     title,
@@ -468,9 +478,19 @@ export async function playSpecificEpisode(item, season = 1, episode = 1, episode
     embeds: [],
     item,
     subCtx: { tmdbId: item.id, isSeries, season, episode },
-    episodes,
+    seasons: curSeasons,
+    currentSeason: season,
+    episodes: curEpisodes,
     currentEpIndex: Math.max(0, episode - 1),
-    onSelectEpisode: (idx) => playSpecificEpisode(item, season, (episodes[idx]?.episode_number || idx + 1), episodes),
+    onSelectEpisode: (idx, sOverride) => playSpecificEpisode(item, sOverride || season, (curEpisodes[idx]?.episode_number || idx + 1), curEpisodes, curSeasons),
+    onSelectSeasonEpisode: async (nextSeason, nextEp) => {
+      let nextEps = [];
+      try {
+        const sDet = await tmdbGet(`tv/${item.id}/season/${nextSeason}`);
+        nextEps = sDet?.episodes || [];
+      } catch { /* Ignore */ }
+      playSpecificEpisode(item, nextSeason, nextEp, nextEps, curSeasons);
+    },
     extracting: true,
   });
 
@@ -530,9 +550,16 @@ async function openHotDetail(item, dp) {
     `;
     dp.querySelector('#detailBackBtn').onclick = closeDetailPage;
     const hotItem = { ...m, hotMediaId: hotId, media_type: 'tv' };
-    dp.querySelector('#hotPlayFirstBtn').onclick = () => playSpecificEpisode(hotItem, 1, 1);
+    const hotEps = (seasons[0]?.episodes || []).map((e) => ({ episode_number: e.episodeNumber, name: e.title || `Episode ${e.episodeNumber}` }));
+    const hotSeasons = seasons.map((s) => ({ season_number: s.seasonNumber, episode_count: (s.episodes || []).length }));
+    dp.querySelector('#hotPlayFirstBtn').onclick = () => playSpecificEpisode(hotItem, seasons[0]?.seasonNumber || 1, 1, hotEps, hotSeasons);
     dp.querySelectorAll('[data-he]').forEach((b) => {
-      b.onclick = () => playSpecificEpisode(hotItem, Number(b.dataset.hs), Number(b.dataset.he));
+      b.onclick = () => {
+        const sNum = Number(b.dataset.hs);
+        const sObj = seasons.find((s) => Number(s.seasonNumber) === sNum);
+        const sEps = (sObj?.episodes || []).map((e) => ({ episode_number: e.episodeNumber, name: e.title || `Episode ${e.episodeNumber}` }));
+        playSpecificEpisode(hotItem, sNum, Number(b.dataset.he), sEps, hotSeasons);
+      };
     });
   } catch (err) {
     dp.innerHTML = `<button class="pill-btn" id="detailBackBtn">← Back</button><div class="panel-box" style="margin-top:12px">Failed: ${esc(err.message)}</div>`;

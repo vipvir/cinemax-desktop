@@ -10,6 +10,7 @@ import {
 import { getLivePool, renderLiveTvTab, stopLiveScan } from './livetv.js';
 import { renderHotSeriesTab, renderReelsTab } from './seriesReels.js';
 import { renderDownloadsTab, updateDownloadsBadge } from './downloads.js';
+import { actorCardHtml, bindBrandAndActorClicks, renderActorsTab, renderStudiosOttTab } from './hubs.js';
 import {
   openAuthModal, openNoticesModal, openRequestModal,
   renderAdminTab, renderProfileTab,
@@ -48,6 +49,8 @@ async function switchTab(tab) {
 
   switch (tab) {
     case 'home': return renderHomeTab(host);
+    case 'studios': return renderStudiosOttTab(host);
+    case 'actors': return renderActorsTab(host);
     case 'livetv': return renderLiveTvTab(host);
     case 'reels': return renderReelsTab(host);
     case 'hot': return renderHotSeriesTab(host);
@@ -71,16 +74,20 @@ async function runGlobalSearch(q) {
   host.innerHTML = `<div class="panel-box">⏳ Searching "${esc(clean)}" across CinemaX...</div>`;
   try {
     const r = await tmdbGet('search/multi', { query: clean, page: 1, include_adult: false });
-    const items = (r.results || []).filter((x) => x.media_type === 'movie' || x.media_type === 'tv');
+    const all = r.results || [];
+    const items = all.filter((x) => x.media_type === 'movie' || x.media_type === 'tv');
+    const people = all.filter((x) => x.media_type === 'person' && x.profile_path);
     const map = new Map(items.map((i) => [String(i.id), i]));
     host.innerHTML = `
       <div class="section-header">
-        <h2>🔍 Search Results for "${esc(clean)}" (${items.length})</h2>
+        <h2>🔍 Search Results for "${esc(clean)}" (${items.length + people.length})</h2>
         <button class="pill-btn sm" id="searchBackHome">← Back to Home</button>
       </div>
-      ${items.length ? `<div class="media-grid">${items.map(mediaCardHtml).join('')}</div>` : `<div class="panel-box" style="color:var(--muted)">No Movies or TV Series found for "${esc(clean)}".</div>`}
+      ${people.length ? `<div class="section-header"><h3>🎭 Actors &amp; Stars</h3></div><div class="media-row">${people.map(actorCardHtml).join('')}</div>` : ''}
+      ${items.length ? `<div class="media-grid">${items.map(mediaCardHtml).join('')}</div>` : (!people.length ? `<div class="panel-box" style="color:var(--muted)">No Movies, TV Series, or Actors found for "${esc(clean)}".</div>` : '')}
     `;
     bindCardClicks(host, map);
+    bindBrandAndActorClicks(host);
     host.querySelector('#searchBackHome').onclick = () => switchTab('home');
   } catch (err) {
     host.innerHTML = `<div class="panel-box">Search failed: ${esc(err.message)}</div>`;
@@ -145,7 +152,9 @@ async function handleUpdateCheck(silent = false) {
 function triggerPalette() {
   openCommandPalette({
     onCommand: (key) => {
-      if (key === 'livetv') switchTab('livetv');
+      if (key === 'studios') switchTab('studios');
+      else if (key === 'actors') switchTab('actors');
+      else if (key === 'livetv') switchTab('livetv');
       else if (key === 'downloads') switchTab('downloads');
       else if (key === 'multiview') {
         const pool = state.cachedLiveChannels.length ? state.cachedLiveChannels : getLivePool();

@@ -178,13 +178,16 @@ async function playReelsDrama(drama) {
     }
 
     const headers = { Referer: 'https://www.chartdrama.com/' };
+    const normEps = episodes.map((e, i) => ({ ...e, ep: e.ep || i + 1, name: e.title || `Episode ${e.ep || i + 1}` }));
     const playEpIdx = (idx) => {
-      const ep = episodes[idx] || episodes[0];
+      const ep = normEps[idx] || normEps[0];
       openVodPlayer({
         title: drama.title,
-        meta: `Reels Drama • Episode ${ep.ep || idx + 1} of ${episodes.length}`,
+        meta: `Reels Drama • Episode ${ep.ep} of ${normEps.length}`,
         streams: [{ serverName: 'ChartDrama CDN', quality: 'HD', url: ep.url, isHls: ep.url.includes('.m3u8'), headers }],
-        episodes,
+        episodes: normEps,
+        seasons: [{ season_number: 1, episode_count: normEps.length }],
+        currentSeason: 1,
         currentEpIndex: idx,
         onSelectEpisode: (nextIdx) => playEpIdx(nextIdx),
       });

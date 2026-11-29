@@ -39,6 +39,12 @@ contextBridge.exposeInMainWorld('cinemaxNative', {
   listExternalPlayers: () => ipcRenderer.invoke('player:list-external'),
   launchExternalPlayer: (opts) => ipcRenderer.invoke('player:launch-external', opts),
 
+  getDecoderInfo: () => ipcRenderer.invoke('decoder:get-info'),
+  setDecoderMode: (mode) => ipcRenderer.invoke('decoder:set-mode', mode),
+  proxyStreamDecoder: (opts) => ipcRenderer.invoke('decoder:proxy-url', opts),
+  stopDecoderProxy: () => ipcRenderer.invoke('decoder:stop'),
+  installFfmpegCodec: () => ipcRenderer.invoke('decoder:install-ffmpeg'),
+
   checkUpdate: () => ipcRenderer.invoke('app:check-update'),
   downloadUpdate: (opts) => ipcRenderer.invoke('app:download-update', opts),
   onUpdateProgress: (cb) => {

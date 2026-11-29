@@ -1,25 +1,10 @@
-# CinemaX Desktop Pro (`v2.0.0`)
+# CinemaX Desktop Ultra Glass (`v2.5.0`)
 
-Native Windows PC (`x64`) application for **Movies, TV Series, Hot Series, Reels Drama & Live TV**, powered by in-app multi-provider stream extraction and a custom CinemaX theater player.
+Native Windows PC (`x64`) application for **Movies, TV Series, Hot Series, Reels Drama, Studios & OTT Hubs, Stars/Actors, & Live TV**, powered by parallel in-app direct extractors and a VisionOS / Pixel frosted-glass desktop player.
 
-## Key Features (v2.0.0)
-- **Full In-App Extraction Engine (`electron/extractors/`)**:
-  - 11 parallel client-side providers (`BDIX`, `Fojik / MLWBD`, `HDHub4u`, `BollyFlix`, `HotMaza`, `VidBolt`, `OneTouchTV`, `HDGharTV`, `DahmerMovies`, `Cat3Movie / Vivamax`, `Flixsix`) + `MoviesBuzz` backend streams.
-  - Built-in embed unpackers (`Streamtape`, `Filemoon`, `DoodStream`, `Voe`, `PackedVideo` / `OK.ru` / `Mixdrop` / `StreamWish` / `VidHide`) and an isolated headless Chromium `StreamSniffer` with ad-domain blocking.
-- **Custom CinemaX Glass Player**:
-  - Auto-hiding HUD, hover timeline scrubber, dual-audio track selector (`hls.audioTracks`), adaptive bitrate quality selector, `100%–200%` software audio boost, playback speed (`0.75x–2.0x`), aspect ratio toggle (`Fit / Fill / Stretch`), Always-on-Top Mini Mode (`🗗`), Stats for Nerds (`I`), and 1-click **VLC / PotPlayer / MPC-HC / MPV** external launcher for HEVC/AC3 `.mkv` files.
-- **Subtitles & Instant Auto-Translate**:
-  - Online subtitle search (`OpenSubtitles v3`), drag-and-drop `.srt` / `.vtt`, timing sync (`G` / `H` `±100ms`), and one-click translation to বাংলা, हिन्दी, اردو, العربية, or English.
-- **Offline Downloads Manager (MP4/MKV + `.m3u8` HLS)**:
-  - Multi-worker HLS segment downloader (with AES-128 decryption & optional `ffmpeg` muxing) alongside direct downloads and local offline playback.
-- **Live TV Power Features**:
-  - Search, Auto/Manual client scanner, Working-Only filter, Country chips, EPG + Related Channels drawer, keyboard channel surfing (`PgUp`/`PgDn`/`0–9`), and **2×2 Live TV Quad Multi-View**.
-- **Modern Windows Integration**:
-  - Windows 11 Mica translucency, dynamic Ambilight aura, collapsible sidebar, Cinemascope Full-Canvas Detail View (Trailers & Clickable Actor Filmography), `Ctrl+K` Spotlight Command Palette, Synced Watch Party (PC ↔ Android), Mobile QR Sync, System Tray, Media Keys, Discord Rich Presence, and GitHub Releases auto-updater.
-
-## Build Windows Installer & Portable EXE
-```bash
-pnpm install
-pnpm run verify
-pnpm run dist:win
-```
+## What's New in `v2.5.0`
+- **Resilient Auto-Failover Player (`player.js`):** 7.5s connection watchdog, fatal error & missing-audio detector, and smart faster-stream upgrades automatically step `Server 1 → Server 2 → Server 3...`.
+- **`HW` / `SW` / `SW+HW` Decoder Engine & Audio Fix (`decoderBridge.cjs`):** Persistent Chromium decoder flags (`HW` / `SW` / `SW+HW`), automatic silent-audio detection, 1-click Built-in FFmpeg Codec Engine installer (`AAC` real-time remux for AC3/DTS/EAC3 MKVs), plus 1-click **VLC / PotPlayer / MPV / MPC-HC** launch.
+- **In-Player Season & Episode Sidebar + Auto-Hide Zen Mode + Auto-Next Episode:** Browse all seasons and episode cards without leaving the player; auto-hides all top/bottom/server bars after 2.6s of inactivity while watching; 6s countdown **Up Next** overlay with season-to-season rollover.
+- **True Non-Blocking Mini-Player & OS PiP:** Clicking **🗗 Mini** docks the video into a draggable corner PiP card so you can freely browse Home, Actors, OTT, Studios, and Live TV behind it — plus native OS Desktop PiP (`📌 OS PiP`) while keeping the main taskbar app fully browsable.
+- **Dedicated Studios, OTT Platforms & Actors Hubs (`hubs.js`) + Specular Glass UI:** Curated hubs for Netflix, Apple TV+, Prime Video, Disney+, Max/HBO, Hulu, Crunchyroll, JioHotstar, SonyLIV, ZEE5, Marvel, DC, A24, Pixar, Studio Ghibli, Warner Bros, Sony, and YRF, plus Cinemascope Actor Profiles & Full Filmographies.

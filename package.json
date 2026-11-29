@@ -1,11 +1,11 @@
 {
   "name": "cinemax-desktop",
-  "version": "2.0.0",
-  "description": "CinemaX Desktop Pro — Direct Multi-Provider Extraction, Pro Video Player, Live TV 2x2 Multi-View, Offline HLS Downloads & Watch Party",
+  "version": "2.5.0",
+  "description": "CinemaX Desktop Ultra Glass — Auto-Failover Player, SW/HW/SW+HW Decoder, Draggable Mini-PiP, Season/Ep Drawer, Actors/Studios/OTT Hubs",
   "main": "electron/main.cjs",
   "scripts": {
     "start": "electron .",
-    "verify": "node -e \"const {execFileSync}=require('child_process');const fs=require('fs');const cjs=['electron/main.cjs','electron/preload.cjs','electron/extractors/common.cjs','electron/extractors/embedExtractors.cjs','electron/extractors/sniffer.cjs','electron/extractors/providers.cjs','electron/services/downloader.cjs','electron/services/updater.cjs','electron/services/externalPlayers.cjs','electron/services/discordRpc.cjs'];for(const p of cjs)execFileSync('node',['--check',p],{stdio:'inherit'});const esm=['src/js/api.js','src/js/subtitles.js','src/js/partyQr.js','src/js/downloads.js','src/js/player.js','src/js/home.js','src/js/livetv.js','src/js/seriesReels.js','src/js/accountAdmin.js','src/js/commandPalette.js','src/js/app.js'];for(const p of esm)execFileSync('node',['--input-type=module','--check'],{input:fs.readFileSync(p),stdio:['pipe','inherit','inherit']});console.log('Syntax OK ('+(cjs.length+esm.length)+' files verified)')\"",
+    "verify": "node -e \"const {execFileSync}=require('child_process');const fs=require('fs');const cjs=['electron/main.cjs','electron/preload.cjs','electron/extractors/common.cjs','electron/extractors/embedExtractors.cjs','electron/extractors/sniffer.cjs','electron/extractors/providers.cjs','electron/services/downloader.cjs','electron/services/updater.cjs','electron/services/externalPlayers.cjs','electron/services/discordRpc.cjs','electron/services/decoderBridge.cjs'];for(const p of cjs)execFileSync('node',['--check',p],{stdio:'inherit'});const esm=['src/js/api.js','src/js/subtitles.js','src/js/partyQr.js','src/js/downloads.js','src/js/player.js','src/js/hubs.js','src/js/home.js','src/js/livetv.js','src/js/seriesReels.js','src/js/accountAdmin.js','src/js/commandPalette.js','src/js/app.js'];for(const p of esm)execFileSync('node',['--input-type=module','--check'],{input:fs.readFileSync(p),stdio:['pipe','inherit','inherit']});console.log('Syntax OK ('+(cjs.length+esm.length)+' files verified)')\"",
     "dist:win": "electron-builder --win nsis portable --x64 --publish never",
     "dist:dir": "electron-builder --win --dir --x64"
   },
